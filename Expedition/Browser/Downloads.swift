@@ -122,6 +122,6 @@ struct DownloadStrip: View {
         .font(.footnote.weight(.medium))
         .padding(.leading, 14)
         .padding(.trailing, 4)
-        .glassEffect(.regular, in: Capsule())
+        .background { Color.clear.glassEffect(.regular, in: Capsule()) }
     }
 }

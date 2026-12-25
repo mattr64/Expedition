@@ -38,7 +38,8 @@ struct SuggestionList: View {
             }
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+        // The glass goes behind the rows. Applied to them directly, it swallows their taps.
+        .background { Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24)) }
         .padding(.horizontal, 12)
     }
 }

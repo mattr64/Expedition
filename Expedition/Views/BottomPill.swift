@@ -131,7 +131,7 @@ struct BottomPill: View {
                         Text(tab?.shownURL == nil ? "Search or enter address" : (tab?.displayHost ?? ""))
                             .lineLimit(1)
                             // Keep the end visible: that's the part that says whose site it is.
-                            .truncationMode(.head)
+                            .truncationMode(tab?.shownURL == nil ? .tail : .head)
                             .foregroundStyle(tab?.shownURL == nil ? .secondary : .primary)
                     }
                     .font(.callout.weight(.medium))
