@@ -18,7 +18,7 @@ App Store Connect is the live copy. Update this file if you change the listing t
 
 ## Promotional text
 
-Unfold your iPhone Duo and open two websites side by side. Expedition blocks ads and trackers, and keeps its controls at the bottom where you can reach them.
+Unfold your iPhone Duo and open two websites side by side. Expedition blocks many common ads and trackers, and keeps its controls at the bottom where you can reach them.
 
 ## Keywords
 
@@ -32,11 +32,11 @@ When the phone is unfolded, you can turn on Split View and have two websites ope
 
 The address bar, tabs and menu are all in one small bar at the bottom of the screen, so you can reach them with your thumb. It slides out of the way as you scroll down.
 
-Ads and trackers are blocked from the start. If a website doesn't work properly without its ads, you can allow them for just that site.
+Expedition blocks many common ads and trackers. If a website doesn't work properly without its ads, you can allow them for just that site.
 
 You can search with DuckDuckGo, Google, Bing, Brave Search or Ecosia. You can also type in the address of something on your home network, such as your router.
 
-There's no account to set up, and I don't collect any data. Your history, bookmarks and tabs are kept on your phone.
+There's no account to set up, and I don't collect any data. Your history, bookmarks and tabs are kept on your phone. You can open a private tab when you don't want a page in your history.
 
 Expedition works on other iPhones too, though you'll need an iPhone Duo for Split View.
 
