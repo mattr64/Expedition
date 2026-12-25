@@ -1,0 +1,296 @@
+import Foundation
+import SwiftUI
+import SwiftData
+import WebKit
+import Observation
+
+@MainActor
+@Observable
+final class BrowserModel {
+    var tabs: [BrowserTab] = []
+    var activeID: UUID?
+    var chromeVisible = true
+    var showingTabs = false
+    var sheet: Sheet?
+    var focusAddressBar = false
+
+    /// Temporarily shows the system status bar (on launch, or when the pill's clock is tapped).
+    var statusBarRevealed = false
+    @ObservationIgnored private var revealToken = 0
+
+    func revealStatusBar(for seconds: Double = 3) {
+        revealToken += 1
+        let token = revealToken
+        withAnimation(.easeInOut(duration: 0.25)) { statusBarRevealed = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.revealToken == token else { return }
+            withAnimation(.easeInOut(duration: 0.35)) { self.statusBarRevealed = false }
+        }
+    }
+
+    // MARK: Split view (unfolded only)
+
+    /// User preference: show two tabs side by side when unfolded.
+    var splitViewEnabled = UserDefaults.standard.bool(forKey: SettingsKey.splitView) {
+        didSet {
+            UserDefaults.standard.set(splitViewEnabled, forKey: SettingsKey.splitView)
+            if isSplit { ensurePartner() }
+            activeTab?.reloadIfDesktopModeChanged()
+            partnerTab?.reloadIfDesktopModeChanged()
+        }
+    }
+    /// The tab in the pane that isn't active.
+    var partnerID: UUID?
+    /// Whether the active tab is in the left pane.
+    var activeOnLeft = true
+
+    var isSplit: Bool { splitViewEnabled && screenMode == .unfolded }
+
+    var partnerTab: BrowserTab? {
+        guard let partnerID, partnerID != activeID else { return nil }
+        return tabs.first { $0.id == partnerID }
+    }
+
+    /// (left, right) tabs while split.
+    var splitTabs: (BrowserTab?, BrowserTab?) {
+        activeOnLeft ? (activeTab, partnerTab) : (partnerTab, activeTab)
+    }
+
+    /// Makes sure the second pane has a tab: the most recent other tab, or a new blank one.
+    func ensurePartner() {
+        guard isSplit, partnerTab == nil else { return }
+        if let other = tabs.last(where: { $0.id != activeID }) {
+            partnerID = other.id
+        } else {
+            let tab = BrowserTab(browser: self, configuration: nil)
+            tabs.append(tab)
+            partnerID = tab.id
+        }
+    }
+
+    /// Makes a pane's tab the active one (where the pill's controls act).
+    func focus(_ tab: BrowserTab) {
+        guard tab.id != activeID else { return }
+        if isSplit, tab.id == partnerID {
+            partnerID = activeID
+            activeID = tab.id
+            activeOnLeft.toggle()
+            chromeVisible = true
+        }
+    }
+
+    /// Folded portrait, folded landscape or unfolded. Each has its own desktop-site default.
+    var screenMode: ScreenMode = .foldedPortrait {
+        didSet {
+            guard oldValue != screenMode else { return }
+            if isSplit { ensurePartner() }
+            tabs.forEach { $0.applyZoom() }
+            activeTab?.reloadIfDesktopModeChanged()
+            partnerTab?.reloadIfDesktopModeChanged()
+        }
+    }
+
+    /// Full screen size in points (used for the zoom/viewport width).
+    var screenSize: CGSize = .zero
+
+    func updateScreenMode(for size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        if screenSize != size {
+            screenSize = size
+            tabs.forEach { $0.applyZoom() }
+        }
+        // The large inner screen is the only one whose shorter side is this big.
+        if min(size.width, size.height) >= 600 {
+            screenMode = .unfolded
+        } else {
+            screenMode = size.width > size.height ? .foldedLandscape : .foldedPortrait
+        }
+    }
+
+    enum Sheet: String, Identifiable {
+        case bookmarks, history, settings
+        var id: String { rawValue }
+    }
+
+    @ObservationIgnored let context: ModelContext
+
+    init(context: ModelContext) {
+        self.context = context
+        restoreSession()
+        if tabs.isEmpty { newTab(activate: true) }
+    }
+
+    var activeTab: BrowserTab? {
+        tabs.first { $0.id == activeID } ?? tabs.first
+    }
+
+    // MARK: - Tabs
+
+    @discardableResult
+    func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, activate: Bool) -> BrowserTab {
+        let tab = BrowserTab(browser: self, configuration: configuration)
+        tabs.append(tab)
+        if activate { activeID = tab.id }
+        if let url { tab.load(url) }
+        if url == nil && configuration == nil { focusAddressBar = true }
+        chromeVisible = true
+        return tab
+    }
+
+    func select(_ tab: BrowserTab) {
+        if isSplit, tab.id == partnerID { focus(tab); return }
+        activeID = tab.id
+        chromeVisible = true
+        tab.reloadIfDesktopModeChanged()
+    }
+
+    func close(_ tab: BrowserTab) {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        tab.webView.stopLoading()
+        tabs.remove(at: index)
+        if tabs.isEmpty {
+            newTab(activate: true)
+        } else if activeID == tab.id {
+            if let partner = partnerTab {
+                activeID = partner.id
+                partnerID = nil
+            } else {
+                activeID = tabs[min(index, tabs.count - 1)].id
+            }
+        }
+        if partnerID == tab.id { partnerID = nil }
+        if isSplit { ensurePartner() }
+        saveSession()
+    }
+
+    func closeAll() {
+        tabs.forEach { $0.webView.stopLoading() }
+        tabs.removeAll()
+        partnerID = nil
+        newTab(activate: true)
+        if isSplit { ensurePartner() }
+        saveSession()
+    }
+
+    func openTabSwitcher() async {
+        await activeTab?.takeSnapshot()
+        showingTabs = true
+    }
+
+    // MARK: - Navigation
+
+    func open(_ text: String) {
+        guard let url = text.asNavigableURL() else { return }
+        (activeTab ?? newTab(activate: true)).load(url)
+    }
+
+    func openInNewTab(_ url: URL) {
+        newTab(url: url, activate: true)
+    }
+
+    // MARK: - Page zoom (per screen mode)
+
+    var zoomPercent: Int { AppSettings.zoomPercent(in: screenMode) }
+
+    func stepZoom(_ direction: Int) {
+        let steps = AppSettings.zoomSteps
+        let current = zoomPercent
+        let index = steps.firstIndex(where: { $0 >= current }) ?? steps.count - 1
+        let next = steps[max(0, min(steps.count - 1, index + direction))]
+        setZoom(next)
+    }
+
+    func setZoom(_ percent: Int) {
+        AppSettings.setZoomPercent(percent, in: screenMode)
+        tabs.forEach { $0.applyZoom() }
+        zoomRevision += 1
+    }
+
+    /// Bumped when zoom changes so menus showing the percentage refresh.
+    var zoomRevision = 0
+
+    func setChromeVisible(_ visible: Bool) {
+        guard chromeVisible != visible else { return }
+        withAnimation(.snappy(duration: 0.25)) { chromeVisible = visible }
+    }
+
+    // MARK: - Bookmarks & history
+
+    func recordVisit(tab: BrowserTab) {
+        guard let url = tab.url, url.scheme?.hasPrefix("http") == true else { return }
+        let urlString = url.absoluteString
+        var recent = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.visited, order: .reverse)])
+        recent.fetchLimit = 1
+        if let last = try? context.fetch(recent).first, last.urlString == urlString {
+            last.visited = .now
+            last.title = tab.title
+        } else {
+            context.insert(HistoryEntry(title: tab.title, urlString: urlString))
+        }
+        try? context.save()
+    }
+
+    func bookmark(for url: URL?) -> Bookmark? {
+        guard let s = url?.absoluteString else { return nil }
+        let d = FetchDescriptor<Bookmark>(predicate: #Predicate { $0.urlString == s })
+        return try? context.fetch(d).first
+    }
+
+    func toggleBookmark(tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        if let existing = bookmark(for: url) {
+            context.delete(existing)
+        } else {
+            context.insert(Bookmark(title: tab.title.isEmpty ? tab.displayHost : tab.title, urlString: url.absoluteString))
+        }
+        try? context.save()
+    }
+
+    func clearHistory() {
+        try? context.delete(model: HistoryEntry.self)
+        try? context.save()
+    }
+
+    // MARK: - Per-site content blocker
+
+    func isBlockerEnabled(forHost host: String) -> Bool {
+        let d = FetchDescriptor<SiteSetting>(predicate: #Predicate { $0.host == host })
+        return (try? context.fetch(d).first)?.blockerEnabled ?? true
+    }
+
+    func setBlocker(_ enabled: Bool, forHost host: String) {
+        let d = FetchDescriptor<SiteSetting>(predicate: #Predicate { $0.host == host })
+        if let existing = try? context.fetch(d).first {
+            existing.blockerEnabled = enabled
+        } else {
+            context.insert(SiteSetting(host: host, blockerEnabled: enabled))
+        }
+        try? context.save()
+    }
+
+    func toggleBlockerForActiveSite() {
+        guard let tab = activeTab, let host = tab.url?.host() else { return }
+        setBlocker(!isBlockerEnabled(forHost: host), forHost: host)
+        tab.applyBlocker(for: host)
+        tab.webView.reload()
+    }
+
+    // MARK: - Session restore
+
+    func saveSession() {
+        let urls = tabs.compactMap { $0.url?.absoluteString }
+        let active = tabs.firstIndex { $0.id == activeID } ?? 0
+        UserDefaults.standard.set(["urls": urls, "active": active], forKey: SettingsKey.session)
+    }
+
+    private func restoreSession() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: SettingsKey.session),
+              let urls = saved["urls"] as? [String], !urls.isEmpty else { return }
+        for s in urls {
+            if let url = URL(string: s) { newTab(url: url, activate: false) }
+        }
+        let active = saved["active"] as? Int ?? 0
+        activeID = tabs[min(max(active, 0), tabs.count - 1)].id
+        focusAddressBar = false
+    }
+}

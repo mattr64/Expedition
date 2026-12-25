@@ -1,0 +1,5 @@
+build/
+Expedition.xcodeproj/
+.DS_Store
+*.p8
+xcuserdata/

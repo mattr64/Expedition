@@ -1,0 +1,75 @@
+import UIKit
+import SwiftUI
+import SwiftData
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        ContentBlocker.shared.prepare()
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private var browser: BrowserModel?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+
+        let container = Persistence.makeContainer()
+        let browser = BrowserModel(context: container.mainContext)
+        self.browser = browser
+
+        let root = RootView()
+            .environment(browser)
+            .modelContainer(container)
+        let host = DuoHostingController(rootView: AnyView(root))
+
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
+
+        if let url = connectionOptions.urlContexts.first?.url { browser.open(url.absoluteString) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        if let url = URLContexts.first?.url { browser?.openInNewTab(url) }
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        browser?.saveSession()
+    }
+}
+
+/// Root hosting controller. Opts out of the iPhone Duo "vertical bar" so the
+/// system never reserves a strip on the trailing edge when folded, and lets
+/// content run under every edge.
+final class DuoHostingController: UIHostingController<AnyView> {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        if #available(iOS 27.1, *) {
+            setNeedsUpdateOfVerticalBarConfiguration()
+        }
+    }
+
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior { .disabled }
+
+    @available(iOS 27.1, *)
+    override var childForPreferredVerticalBarBehavior: UIViewController? { nil }
+
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
+}

@@ -1,0 +1,145 @@
+import Foundation
+
+enum SearchEngine: String, CaseIterable, Identifiable {
+    case duckDuckGo, google, bing, brave, ecosia
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .duckDuckGo: "DuckDuckGo"
+        case .google: "Google"
+        case .bing: "Bing"
+        case .brave: "Brave Search"
+        case .ecosia: "Ecosia"
+        }
+    }
+
+    func searchURL(for query: String) -> URL? {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        let base: String = switch self {
+        case .duckDuckGo: "https://duckduckgo.com/?q="
+        case .google: "https://www.google.com/search?q="
+        case .bing: "https://www.bing.com/search?q="
+        case .brave: "https://search.brave.com/search?q="
+        case .ecosia: "https://www.ecosia.org/search?q="
+        }
+        return URL(string: base + q)
+    }
+}
+
+/// What happens to the system clock / status icons in the top corner.
+enum StatusBarMode: String, CaseIterable, Identifiable {
+    case inAddressBar, whileScrolling, shown
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .inAddressBar: "In Address Bar"
+        case .whileScrolling: "Hide While Scrolling"
+        case .shown: "Always Show"
+        }
+    }
+}
+
+/// How the phone is being held. Each one has its own desktop-site default.
+enum ScreenMode: String {
+    case foldedPortrait, foldedLandscape, unfolded
+}
+
+enum SettingsKey {
+    static let searchEngine = "searchEngine"
+    static let desktopUnfolded = "desktopUnfolded"
+    static let desktopFoldedLandscape = "desktopFoldedLandscape"
+    static let desktopFoldedPortrait = "desktopFoldedPortrait"
+    static let desktopSwitchInPill = "desktopSwitchInPill"
+    static let zoomUnfolded = "zoomUnfolded"
+    static let zoomFoldedLandscape = "zoomFoldedLandscape"
+    static let zoomFoldedPortrait = "zoomFoldedPortrait"
+
+    static func zoom(for mode: ScreenMode) -> String {
+        switch mode {
+        case .unfolded: zoomUnfolded
+        case .foldedLandscape: zoomFoldedLandscape
+        case .foldedPortrait: zoomFoldedPortrait
+        }
+    }
+    static let blockerEnabled = "blockerEnabledGlobal"
+    static let session = "savedSession"
+    static let autoHideStatusBar = "autoHideStatusBar"
+    static let statusBarMode = "statusBarMode"
+    static let splitView = "splitViewWhenUnfolded"
+    static let launchAnimation = "jimothyLaunchAnimation"
+}
+
+enum AppSettings {
+    static var searchEngine: SearchEngine {
+        SearchEngine(rawValue: UserDefaults.standard.string(forKey: SettingsKey.searchEngine) ?? "") ?? .duckDuckGo
+    }
+    /// Whether pages should ask for the desktop site in this screen mode.
+    static func wantsDesktop(in mode: ScreenMode) -> Bool {
+        let d = UserDefaults.standard
+        switch mode {
+        case .unfolded: return d.object(forKey: SettingsKey.desktopUnfolded) as? Bool ?? true
+        case .foldedLandscape: return d.object(forKey: SettingsKey.desktopFoldedLandscape) as? Bool ?? false
+        case .foldedPortrait: return d.object(forKey: SettingsKey.desktopFoldedPortrait) as? Bool ?? false
+        }
+    }
+    /// Page zoom steps offered in Settings and the ••• menu (percent).
+    static let zoomSteps = [50, 60, 67, 75, 80, 85, 90, 100, 110, 125, 150, 175]
+
+    /// Page zoom (percent) for this screen mode. Below 100 fits more of the page,
+    /// as if the screen had a higher resolution.
+    static func zoomPercent(in mode: ScreenMode) -> Int {
+        let v = UserDefaults.standard.integer(forKey: SettingsKey.zoom(for: mode))
+        return v == 0 ? 100 : v
+    }
+
+    static func setZoomPercent(_ value: Int, in mode: ScreenMode) {
+        UserDefaults.standard.set(value, forKey: SettingsKey.zoom(for: mode))
+    }
+
+    static var blockerEnabled: Bool {
+        UserDefaults.standard.object(forKey: SettingsKey.blockerEnabled) as? Bool ?? true
+    }
+}
+
+extension String {
+    /// Turns typed text into a URL: a web address if it looks like one, otherwise a search.
+    func asNavigableURL() -> URL? {
+        let text = trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+           ["http", "https", "about", "file", "data"].contains(scheme) {
+            return url
+        }
+        let looksLikeHost = !text.contains(" ") && (text.contains(".") || text.hasPrefix("localhost"))
+        if looksLikeHost {
+            // Devices on a home network (routers, NAS boxes, printers) are reached by IP
+            // address or a .local name and rarely support https, so use plain http for those.
+            let scheme = text.isLocalNetworkAddress ? "http://" : "https://"
+            if let url = URL(string: scheme + text), url.host != nil { return url }
+        }
+        return AppSettings.searchEngine.searchURL(for: text)
+    }
+
+    /// True for "192.168.1.1", "10.0.0.5:8080/admin", "localhost:3000" and "nas.local".
+    var isLocalNetworkAddress: Bool {
+        let host = split(separator: "/", maxSplits: 1).first
+            .map { String($0.split(separator: ":", maxSplits: 1).first ?? "") }?.lowercased() ?? ""
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy { p in
+            !p.isEmpty && p.count <= 3 && p.allSatisfy(\.isNumber) && (Int(p) ?? 256) <= 255
+        }
+    }
+
+    /// True only for addresses that can't be on the public internet: home and office ranges,
+    /// Tailscale's 100.64.0.0/10, this device, and .local names.
+    var isPrivateNetworkHost: Bool {
+        let host = lowercased()
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let p = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard p.count == 4, let a = p[0], let b = p[1], p[2] != nil, p[3] != nil else { return false }
+        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b))
+            || (a == 169 && b == 254) || (a == 100 && (64...127).contains(b))
+    }
+}

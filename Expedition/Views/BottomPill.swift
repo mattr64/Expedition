@@ -1,0 +1,255 @@
+import SwiftUI
+
+/// The single floating control: back, forward, address/search, tabs, menu.
+struct BottomPill: View {
+    @Environment(BrowserModel.self) private var browser
+    @State private var editing = false
+    @FocusState private var fieldFocused: Bool
+    @AppStorage(SettingsKey.desktopSwitchInPill) private var desktopSwitchInPill = false
+    @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
+    @State private var text = ""
+
+    var body: some View {
+        let tab = browser.activeTab
+        HStack(spacing: 2) {
+            if !editing {
+                iconButton("chevron.backward", enabled: tab.map { $0.canGoBack || $0.canLeaveError } ?? false) { tab?.goBack() }
+                iconButton("chevron.forward", enabled: tab?.canGoForward ?? false) { tab?.webView.goForward() }
+            }
+
+            addressField(tab)
+
+            if editing {
+                Button("Cancel") { editing = false }
+                    .font(.body)
+                    .padding(.horizontal, 10)
+            } else {
+                if desktopSwitchInPill, let tab, tab.url != nil {
+                    desktopSwitch(tab)
+                }
+                if statusBarMode == StatusBarMode.inAddressBar.rawValue {
+                    PillStatus()
+                }
+                tabsButton
+                menuButton(tab)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 52)
+        .overlay(alignment: .bottom) { progressBar(tab) }
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+        .animation(.snappy(duration: 0.2), value: editing)
+        .onChange(of: browser.focusAddressBar) { _, focus in
+            if focus { editing = true; browser.focusAddressBar = false }
+        }
+        .onAppear {
+            if browser.focusAddressBar { editing = true; browser.focusAddressBar = false }
+        }
+        .onChange(of: fieldFocused) { _, focused in
+            if !focused { editing = false }
+        }
+        .onChange(of: editing) { _, isEditing in
+            if isEditing {
+                text = tab?.shownURL?.absoluteString ?? ""
+                browser.setChromeVisible(true)
+            }
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func addressField(_ tab: BrowserTab?) -> some View {
+        ZStack {
+            if editing {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search or enter address", text: $text)
+                        .focused($fieldFocused)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                fieldFocused = true
+                                // Select the whole address so typing replaces it (like Safari).
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+                                }
+                            }
+                        }
+                        .keyboardType(.webSearch)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit {
+                            browser.open(text)
+                            editing = false
+                        }
+                    if !text.isEmpty {
+                        Button { text = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+            } else {
+                Button { editing = true } label: {
+                    HStack(spacing: 5) {
+                        if let tab, tab.shownURL != nil {
+                            Image(systemName: tab.isSecure ? "lock.fill" : "exclamationmark.triangle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(tab?.shownURL == nil ? "Search or enter address" : (tab?.displayHost ?? ""))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(tab?.shownURL == nil ? .secondary : .primary)
+                    }
+                    .font(.callout.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// One-tap desktop/mobile switch for the current tab (optional, from Settings).
+    private func desktopSwitch(_ tab: BrowserTab) -> some View {
+        let desktop = tab.wantsDesktop
+        return Button {
+            tab.setDesktop(!desktop)
+        } label: {
+            Image(systemName: desktop ? "desktopcomputer" : "iphone")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(desktop ? Color.accentColor : Color.primary)
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(desktop ? "Desktop site on" : "Desktop site off")
+        .contextMenu {
+            if tab.desktopOverride != nil {
+                Button { tab.setDesktop(nil) } label: { Label("Use Default Site Version", systemImage: "arrow.uturn.backward") }
+            }
+        }
+    }
+
+    private var tabsButton: some View {
+        Button {
+            Task { await browser.openTabSwitcher() }
+        } label: {
+            Text("\(browser.tabs.count)")
+                .font(.caption.weight(.bold))
+                .frame(width: 20, height: 20)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(lineWidth: 1.6))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus") }
+            if let tab = browser.activeTab {
+                Button(role: .destructive) { browser.close(tab) } label: { Label("Close Tab", systemImage: "xmark") }
+            }
+        }
+    }
+
+    private func menuButton(_ tab: BrowserTab?) -> some View {
+        Menu {
+            if let tab {
+                Section {
+                    let _ = browser.zoomRevision
+                    ControlGroup {
+                        Button { browser.stepZoom(-1) } label: { Label("Smaller", systemImage: "textformat.size.smaller") }
+                        Button { browser.setZoom(100) } label: { Text("\(browser.zoomPercent)%") }
+                        Button { browser.stepZoom(1) } label: { Label("Larger", systemImage: "textformat.size.larger") }
+                    } label: {
+                        Text("Page Zoom")
+                    }
+                    .controlGroupStyle(.compactMenu)
+                }
+                Section {
+                    Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus.square.on.square") }
+                    if tab.isLoading {
+                        Button { tab.webView.stopLoading() } label: { Label("Stop", systemImage: "xmark") }
+                    } else {
+                        Button { tab.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                    }
+                    if let url = tab.url {
+                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    }
+                }
+                if tab.url != nil {
+                    Section {
+                        let saved = browser.bookmark(for: tab.url) != nil
+                        Button { browser.toggleBookmark(tab: tab) } label: {
+                            Label(saved ? "Remove Bookmark" : "Add Bookmark", systemImage: saved ? "bookmark.slash" : "bookmark")
+                        }
+                        Button { tab.setDesktop(!tab.wantsDesktop) } label: {
+                            Label(tab.wantsDesktop ? "Request Mobile Site" : "Request Desktop Site",
+                                  systemImage: tab.wantsDesktop ? "iphone" : "desktopcomputer")
+                        }
+                        if tab.desktopOverride != nil {
+                            Button { tab.setDesktop(nil) } label: { Label("Use Default Site Version", systemImage: "arrow.uturn.backward") }
+                        }
+                        if AppSettings.blockerEnabled {
+                            Button { browser.toggleBlockerForActiveSite() } label: {
+                                Label(tab.blockerActive ? "Allow Ads on \(tab.displayHost)" : "Block Ads on \(tab.displayHost)",
+                                      systemImage: tab.blockerActive ? "shield.slash" : "shield.lefthalf.filled")
+                            }
+                        }
+                    }
+                }
+            }
+            if browser.screenMode == .unfolded {
+                Section {
+                    Toggle(isOn: Binding(get: { browser.splitViewEnabled },
+                                         set: { browser.splitViewEnabled = $0 })) {
+                        Label("Split View", systemImage: "rectangle.split.2x1")
+                    }
+                }
+            }
+            Section {
+                Button { browser.sheet = .bookmarks } label: { Label("Bookmarks", systemImage: "book") }
+                Button { browser.sheet = .history } label: { Label("History", systemImage: "clock") }
+                Button { browser.sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func iconButton(_ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.body.weight(.semibold))
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+    }
+
+    @ViewBuilder
+    private func progressBar(_ tab: BrowserTab?) -> some View {
+        if let tab, tab.isLoading {
+            GeometryReader { g in
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: max(8, g.size.width * tab.progress), height: 2.5)
+            }
+            .frame(height: 2.5)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 3)
+            .animation(.linear(duration: 0.15), value: tab.progress)
+        }
+    }
+}

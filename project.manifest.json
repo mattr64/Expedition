@@ -1,0 +1,22 @@
+{
+  "$schema": "../_hub/manifest.schema.json",
+  "name": "Expedition (DuoBrowser)",
+  "summary": "An iOS web browser for folding iPhones, with a bottom address pill, split-screen tabs and content blocking.",
+  "status": "active",
+  "kind": "ios-app",
+  "stack": [
+    "Swift",
+    "SwiftUI",
+    "XcodeGen"
+  ],
+  "commands": {
+    "project": "xcodegen generate",
+    "deploy": "./scripts/testflight.sh"
+  },
+  "hosting": "testflight",
+  "notes": [
+    "The folder is DuoBrowser but the app is called Expedition.",
+    "project.yml is the source of truth. Regenerate the Xcode project instead of editing it.",
+    "The deploy command uploads a real build to TestFlight."
+  ]
+}
