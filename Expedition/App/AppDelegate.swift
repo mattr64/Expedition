@@ -41,7 +41,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
 
-        if let url = connectionOptions.urlContexts.first?.url { browser.open(url.absoluteString) }
+        if let url = connectionOptions.urlContexts.first?.url { browser.openInNewTab(url) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

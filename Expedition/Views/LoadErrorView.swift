@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Why a page didn't load, in terms we can explain to the person using the app.
 struct LoadError: Equatable {
-    enum Kind { case refused, notFound, offline, timedOut, certificate, other }
+    enum Kind { case refused, notFound, offline, timedOut, certificate, crashed, other }
 
     let url: URL
     let kind: Kind
@@ -24,6 +24,13 @@ struct LoadError: Equatable {
         }
     }
 
+    /// The page itself kept crashing.
+    init(crashed url: URL) {
+        self.url = url
+        kind = .crashed
+        detail = ""
+    }
+
     var isLocal: Bool { url.host()?.isPrivateNetworkHost ?? false }
 
     /// "10.0.0.5:8123", or just the host when there's no port.
@@ -39,6 +46,7 @@ struct LoadError: Equatable {
         switch kind {
         case .offline: isLocal ? "Can't reach your network" : "You're offline"
         case .certificate: "This connection isn't private"
+        case .crashed: "This page keeps crashing"
         default: "This page didn't open"
         }
     }
@@ -61,6 +69,8 @@ struct LoadError: Equatable {
             return isLocal
                 ? "\(address) uses a security certificate that iOS doesn't recognise. That's normal for routers and other devices at home. Only continue if you know this device."
                 : "Expedition couldn't check that this is really \(address), so it didn't open the page. Someone could be trying to intercept your connection."
+        case .crashed:
+            return "It may be using too much memory. You can try it again, or close some other tabs first."
         case .other:
             return detail
         }

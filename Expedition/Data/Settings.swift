@@ -15,7 +15,9 @@ enum SearchEngine: String, CaseIterable, Identifiable {
     }
 
     func searchURL(for query: String) -> URL? {
-        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        // Encode everything but plain letters and digits, so "C++" and "salt & vinegar" survive.
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        let q = query.addingPercentEncoding(withAllowedCharacters: plain) ?? query
         let base: String = switch self {
         case .duckDuckGo: "https://duckduckgo.com/?q="
         case .google: "https://www.google.com/search?q="
@@ -64,7 +66,6 @@ enum SettingsKey {
     }
     static let blockerEnabled = "blockerEnabledGlobal"
     static let session = "savedSession"
-    static let autoHideStatusBar = "autoHideStatusBar"
     static let statusBarMode = "statusBarMode"
     static let splitView = "splitViewWhenUnfolded"
     static let launchAnimation = "jimothyLaunchAnimation"
@@ -108,17 +109,26 @@ extension String {
         let text = trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-           ["http", "https", "about", "file", "data"].contains(scheme) {
+           ["http", "https", "about"].contains(scheme) {
             return url
         }
-        let looksLikeHost = !text.contains(" ") && (text.contains(".") || text.hasPrefix("localhost"))
-        if looksLikeHost {
+        if text.looksLikeAddress {
             // Devices on a home network (routers, NAS boxes, printers) are reached by IP
             // address or a .local name and rarely support https, so use plain http for those.
             let scheme = text.isLocalNetworkAddress ? "http://" : "https://"
             if let url = URL(string: scheme + text), url.host != nil { return url }
         }
         return AppSettings.searchEngine.searchURL(for: text)
+    }
+
+    /// True for "bbc.co.uk/news" and "10.0.0.5:8123", but not for "3.50", "me@example.com" or "what is node.js".
+    private var looksLikeAddress: Bool {
+        guard !contains(where: \.isWhitespace) else { return false }
+        if isLocalNetworkAddress { return true }
+        let host = split(whereSeparator: { "/?#".contains($0) }).first.map(String.init) ?? ""
+        guard !host.contains("@") else { return false }
+        let labels = (host.split(separator: ":").first ?? "").split(separator: ".", omittingEmptySubsequences: true)
+        return labels.count > 1 && labels.last?.contains(where: \.isLetter) == true
     }
 
     /// True for "192.168.1.1", "10.0.0.5:8080/admin", "localhost:3000" and "nas.local".

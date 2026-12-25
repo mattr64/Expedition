@@ -40,6 +40,7 @@ struct TabSwitcher: View {
                 } label: {
                     Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 52, height: 44)
                 }
+                .accessibilityLabel("New Tab")
                 Spacer()
                 Button("Done") { dismiss() }
                     .font(.callout.weight(.semibold))
@@ -61,6 +62,11 @@ private struct TabCard: View {
     let isActive: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
+
+    private var name: String {
+        if !tab.title.isEmpty { return tab.title }
+        return tab.shownURL == nil ? "New Tab" : tab.displayHost
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -95,12 +101,17 @@ private struct TabCard: View {
                 .buttonStyle(.plain)
                 .padding(8)
             }
-            Text(tab.title.isEmpty ? (tab.url == nil ? "New Tab" : tab.displayHost) : tab.title)
+            Text(name)
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 4)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, onSelect)
+        .accessibilityAction(named: "Close Tab", onClose)
     }
 }

@@ -124,6 +124,12 @@ final class BrowserModel {
         tabs.first { $0.id == activeID } ?? tabs.first
     }
 
+    func isVisible(_ tab: BrowserTab) -> Bool {
+        tab === activeTab || (isSplit && tab === partnerTab)
+    }
+
+    var visibleTabs: [BrowserTab] { tabs.filter(isVisible) }
+
     // MARK: - Tabs
 
     @discardableResult
@@ -151,9 +157,11 @@ final class BrowserModel {
         if tabs.isEmpty {
             newTab(activate: true)
         } else if activeID == tab.id {
-            if let partner = partnerTab {
+            if isSplit, let partner = partnerTab {
                 activeID = partner.id
                 partnerID = nil
+            } else if let opener = tab.opener, tabs.contains(where: { $0 === opener }) {
+                activeID = opener.id
             } else {
                 activeID = tabs[min(index, tabs.count - 1)].id
             }
@@ -251,6 +259,13 @@ final class BrowserModel {
         try? context.save()
     }
 
+    /// Signs out of every website and removes everything they've stored.
+    func clearWebsiteData() async {
+        await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                                      modifiedSince: .distantPast)
+        visibleTabs.filter { $0.url != nil }.forEach { $0.reload() }
+    }
+
     // MARK: - Per-site content blocker
 
     func isBlockerEnabled(forHost host: String) -> Bool {
@@ -278,17 +293,27 @@ final class BrowserModel {
     // MARK: - Session restore
 
     func saveSession() {
-        let urls = tabs.compactMap { $0.url?.absoluteString }
-        let active = tabs.firstIndex { $0.id == activeID } ?? 0
-        UserDefaults.standard.set(["urls": urls, "active": active], forKey: SettingsKey.session)
+        // Blank tabs aren't saved, so count positions among the ones that are.
+        let saved = tabs.filter { $0.shownURL != nil }
+        let active = saved.firstIndex { $0.id == activeID } ?? max(0, saved.count - 1)
+        UserDefaults.standard.set(["urls": saved.compactMap { $0.shownURL?.absoluteString },
+                                   "titles": saved.map(\.title),
+                                   "active": active], forKey: SettingsKey.session)
     }
 
     private func restoreSession() {
         guard let saved = UserDefaults.standard.dictionary(forKey: SettingsKey.session),
               let urls = saved["urls"] as? [String], !urls.isEmpty else { return }
-        for s in urls {
-            if let url = URL(string: s) { newTab(url: url, activate: false) }
+        let titles = saved["titles"] as? [String] ?? []
+        for (index, s) in urls.enumerated() {
+            guard let url = URL(string: s) else { continue }
+            // Only the tab on screen loads now. The rest load when they're opened.
+            let tab = BrowserTab(browser: self)
+            tab.pendingURL = url
+            if titles.indices.contains(index) { tab.title = titles[index] }
+            tabs.append(tab)
         }
+        guard !tabs.isEmpty else { return }
         let active = saved["active"] as? Int ?? 0
         activeID = tabs[min(max(active, 0), tabs.count - 1)].id
         focusAddressBar = false

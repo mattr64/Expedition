@@ -146,6 +146,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.blockerEnabled) private var blocker = true
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
     @AppStorage(SettingsKey.launchAnimation) private var launchAnimation = true
+    @State private var confirmClearData = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -200,17 +201,27 @@ struct SettingsView: View {
                 } footer: {
                     Text("Turn it off for a single site from the ••• menu.")
                 }
+                Section {
+                    Button("Clear Cookies & Website Data", role: .destructive) { confirmClearData = true }
+                        .confirmationDialog("Clear cookies and website data?", isPresented: $confirmClearData, titleVisibility: .visible) {
+                            Button("Clear", role: .destructive) { Task { await browser.clearWebsiteData() } }
+                        }
+                } header: {
+                    Text("Privacy")
+                } footer: {
+                    Text("Signs you out of websites. Your bookmarks, history and open tabs stay.")
+                }
             }
         }
         .onChange(of: blocker) { _, _ in
             browser.tabs.forEach { $0.applyBlocker(for: $0.url?.host()) }
-            browser.activeTab?.webView.reload()
+            browser.visibleTabs.filter { $0.url != nil }.forEach { $0.reload() }
         }
         .onChange(of: [zoomUnfolded, zoomFoldedLandscape, zoomFoldedPortrait]) { _, _ in
             browser.tabs.forEach { $0.applyZoom() }
         }
         .onChange(of: [desktopUnfolded, desktopFoldedLandscape, desktopFoldedPortrait]) { _, _ in
-            browser.activeTab?.reloadIfDesktopModeChanged()
+            browser.visibleTabs.forEach { $0.reloadIfDesktopModeChanged() }
         }
     }
 }

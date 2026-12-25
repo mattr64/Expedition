@@ -29,7 +29,10 @@ struct RootView: View {
                 }
                 .ignoresSafeArea(.container)
 
-                BottomPill()
+                VStack(spacing: 8) {
+                    ForEach(Downloads.shared.items) { DownloadStrip(item: $0) }
+                    BottomPill()
+                }
                     .frame(maxWidth: min(segment.width - 24, 560))
                     .frame(width: segment.width)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +133,7 @@ struct PaneView: View {
             if let tab, tab.url != nil {
                 PullToRefreshIndicator(tab: tab)
             }
-            if let tab, tab.url == nil {
+            if let tab, tab.url == nil, tab.pendingURL == nil {
                 StartPage(tab: tab)
                     .ignoresSafeArea(.keyboard)
                     .simultaneousGesture(TapGesture().onEnded { browser.focus(tab) })
@@ -145,6 +148,7 @@ struct PaneView: View {
             }
         }
         .animation(.easeInOut(duration: 0.15), value: dimmed)
+        .onChange(of: tab?.id, initial: true) { tab?.wake() }
     }
 }
 

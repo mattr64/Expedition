@@ -31,6 +31,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Websites can only use your camera if you let them, for example to add a photo or join a video call.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Websites can only use your microphone if you let them, for example to record a video or join a call.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Expedition needs this to save pictures from web pages to your photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Expedition needs this to open web pages on devices in your home or office, such as your router or a network drive.</string>
 	<key>UIApplicationSceneManifest</key>

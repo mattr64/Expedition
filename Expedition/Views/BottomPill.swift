@@ -89,6 +89,7 @@ struct BottomPill: View {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear Text")
                     }
                 }
                 .padding(.horizontal, 10)
@@ -102,7 +103,8 @@ struct BottomPill: View {
                         }
                         Text(tab?.shownURL == nil ? "Search or enter address" : (tab?.displayHost ?? ""))
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            // Keep the end visible: that's the part that says whose site it is.
+                            .truncationMode(.head)
                             .foregroundStyle(tab?.shownURL == nil ? .secondary : .primary)
                     }
                     .font(.callout.weight(.medium))
@@ -149,6 +151,8 @@ struct BottomPill: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Tabs")
+        .accessibilityValue("\(browser.tabs.count) open")
         .contextMenu {
             Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus") }
             if let tab = browser.activeTab {
@@ -224,6 +228,7 @@ struct BottomPill: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Menu")
     }
 
     private func iconButton(_ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {

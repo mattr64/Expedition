@@ -3,6 +3,7 @@ import UIKit
 import WebKit
 import SwiftUI
 import Observation
+import CryptoKit
 
 /// One browser tab: owns a WKWebView and mirrors its state for SwiftUI.
 @MainActor
@@ -21,9 +22,23 @@ final class BrowserTab: NSObject, Identifiable {
     /// Set when the last page failed to load. Shown over whatever was there before.
     var loadError: LoadError?
 
-    /// Home-network devices ("host:port") whose unrecognised certificate the person accepted.
+    /// A page to load once this tab is first looked at (tabs restored at launch wait their turn).
+    var pendingURL: URL?
+    /// The page's process was closed while the tab was hidden, so it needs loading again.
+    @ObservationIgnored private var needsReload = false
+    @ObservationIgnored private var lastCrash: Date?
+    /// The tab that opened this one. Closing this tab goes back to it.
+    @ObservationIgnored weak var opener: BrowserTab?
+
+    /// Pop-up messages shown by the current page, and whether the person has had enough of them.
+    @ObservationIgnored var dialogCount = 0
+    @ObservationIgnored var dialogsBlocked = false
+
+    /// Home-network devices ("host:port") whose unrecognised certificate the person accepted, with
+    /// that certificate's fingerprint. A different certificate at the same address asks again.
     /// Kept only until the app closes.
-    private static var acceptedDevices: Set<String> = []
+    private static var acceptedDevices: [String: Data] = [:]
+    @ObservationIgnored private var seenCertificates: [String: Data] = [:]
     /// The http address we started from when trying https instead.
     @ObservationIgnored private var httpOriginal: URL?
 
@@ -52,7 +67,9 @@ final class BrowserTab: NSObject, Identifiable {
 
         webView.allowsBackForwardNavigationGestures = true   // edge swipe back/forward
         webView.allowsLinkPreview = true
+        #if DEBUG
         webView.isInspectable = true
+        #endif
         webView.backgroundColor = .systemBackground
         webView.isOpaque = false
         webView.underPageBackgroundColor = .systemBackground
@@ -116,7 +133,19 @@ final class BrowserTab: NSObject, Identifiable {
     func load(_ url: URL) {
         appliedDesktop = wantsDesktop
         httpOriginal = nil
+        pendingURL = nil
+        needsReload = false
         startLoad(url)
+    }
+
+    /// Called when the tab comes on screen.
+    func wake() {
+        if let pendingURL {
+            load(pendingURL)
+        } else if needsReload {
+            needsReload = false
+            webView.reload()
+        }
     }
 
     private func startLoad(_ url: URL) {
@@ -140,19 +169,20 @@ final class BrowserTab: NSObject, Identifiable {
 
     func continueDespiteCertificate() {
         guard let loadError, loadError.canContinue else { return }
-        BrowserTab.acceptedDevices.insert(BrowserTab.deviceKey(loadError.url))
+        let key = BrowserTab.deviceKey(loadError.url)
+        BrowserTab.acceptedDevices[key] = seenCertificates[key]
         load(loadError.url)
     }
 
     private static func deviceKey(_ url: URL) -> String { "\(url.host() ?? ""):\(url.port ?? 443)" }
 
     /// The address to show: the one that failed, or the page's own.
-    var shownURL: URL? { loadError?.url ?? url }
+    var shownURL: URL? { loadError?.url ?? url ?? pendingURL }
 
     /// Whether to show the padlock. Not for certificates the person had to wave through.
     var isSecure: Bool {
         guard loadError == nil, let url, url.scheme == "https" else { return false }
-        return !BrowserTab.acceptedDevices.contains(BrowserTab.deviceKey(url))
+        return BrowserTab.acceptedDevices[BrowserTab.deviceKey(url)] == nil
     }
 
     private func failed(_ error: Error) {
@@ -288,7 +318,6 @@ final class BrowserTab: NSObject, Identifiable {
     // MARK: - Pill auto-hide
 
     private func scrolled(_ sv: UIScrollView) {
-        updatePull(sv)
         guard browser?.activeTab === self else { return }
         let y = sv.contentOffset.y
         let delta = y - lastScrollY
@@ -303,13 +332,10 @@ final class BrowserTab: NSObject, Identifiable {
         }
     }
 
-    private func updatePull(_ sv: UIScrollView) {
-        // Pull distance is driven by the finger in handlePan (many sites disable the
-        // page's own overscroll bounce, so it can't be read from contentOffset alone).
-    }
-
     @ObservationIgnored private var pullStartY: CGFloat?
 
+    /// Pull distance follows the finger rather than contentOffset, because many sites
+    /// turn off the page's own overscroll bounce.
     @objc private func handlePan(_ gr: UIPanGestureRecognizer) {
         let sv = webView.scrollView
         let atTop = sv.contentOffset.y <= 1
@@ -381,17 +407,38 @@ extension BrowserTab: WKNavigationDelegate {
                  preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         if let url = action.request.url, let scheme = url.scheme?.lowercased(),
            !["http", "https", "about", "data", "blob", "file", "javascript"].contains(scheme) {
-            // tel:, mailto:, App Store links, etc.
-            await UIApplication.shared.open(url)
+            // tel:, mailto:, App Store links, etc. Asked about separately so the page isn't held up.
+            let tapped = action.navigationType == .linkActivated
+            Task { await openOutside(url, tapped: tapped) }
             return (.cancel, preferences)
         }
-        if action.targetFrame?.isMainFrame ?? true {
+        if action.shouldPerformDownload { return (.download, preferences) }
+        // No target frame means it's opening in a new tab, which does this for itself.
+        if action.targetFrame?.isMainFrame == true {
+            // Try the encrypted version of http links first. Devices on a home network rarely have one.
+            if let host = action.request.url?.host(), !host.isLocalNetworkAddress {
+                preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP
+            }
             applyBlocker(for: action.request.url?.host())
             let desktop = wantsDesktop
             appliedDesktop = desktop
             preferences.preferredContentMode = desktop ? .desktop : .mobile
         }
         return (.allow, preferences)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        let http = response.response as? HTTPURLResponse
+        let attachment = http?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") ?? false
+        return attachment || !response.canShowMIMEType ? .download : .allow
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        Downloads.shared.start(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        Downloads.shared.start(download)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -405,17 +452,27 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge)
         async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
-        if space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust,
-           space.host.isPrivateNetworkHost,
-           BrowserTab.acceptedDevices.contains("\(space.host):\(space.port)") {
-            return (.useCredential, URLCredential(trust: trust))
+        switch space.authenticationMethod {
+        case NSURLAuthenticationMethodServerTrust:
+            guard space.host.isPrivateNetworkHost, let trust = space.serverTrust,
+                  let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first else { break }
+            let key = "\(space.host):\(space.port)"
+            let fingerprint = Data(SHA256.hash(data: SecCertificateCopyData(leaf) as Data))
+            seenCertificates[key] = fingerprint
+            if BrowserTab.acceptedDevices[key] == fingerprint { return (.useCredential, URLCredential(trust: trust)) }
+        case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest:
+            return await signIn(for: challenge)
+        default:
+            break
         }
         return (.performDefaultHandling, nil)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         httpOriginal = nil
-        browser?.setChromeVisible(true)
+        dialogCount = 0
+        dialogsBlocked = false
+        if browser?.activeTab === self { browser?.setChromeVisible(true) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -423,8 +480,16 @@ extension BrowserTab: WKNavigationDelegate {
         browser?.saveSession()
     }
 
+    /// iOS closes pages to free up memory. Hidden tabs wait until they're needed again, and a
+    /// page that keeps crashing stops with a message instead of reloading forever.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        guard browser?.isVisible(self) == true else { needsReload = true; return }
+        if let lastCrash, lastCrash.timeIntervalSinceNow > -20, let url {
+            loadError = LoadError(crashed: url)
+        } else {
+            lastCrash = .now
+            webView.reload()
+        }
     }
 }
 
@@ -433,7 +498,10 @@ extension BrowserTab: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let browser else { return nil }
+        // The new tab arrives sharing this tab's ad blocker and zoom settings. Give it its own.
+        configuration.userContentController = WKUserContentController()
         let tab = browser.newTab(configuration: configuration, activate: true)
+        tab.opener = self
         return tab.webView
     }
 
