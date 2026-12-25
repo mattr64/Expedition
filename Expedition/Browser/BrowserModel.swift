@@ -14,6 +14,16 @@ final class BrowserModel {
     var sheet: Sheet?
     var focusAddressBar = false
 
+    /// True while the app isn't in front. Private pages hide themselves.
+    var privateCovered = false
+    /// Sites where a private tab turned the ad blocker off. Never saved.
+    @ObservationIgnored private var privateBlockerOff: Set<String> = []
+
+    /// Home-network devices for the start page, most recently opened first.
+    var homeDevices: [HomeDevice] = [] {
+        didSet { HomeDevices.save(homeDevices) }
+    }
+
     /// Temporarily shows the system status bar (on launch, or when the pill's clock is tapped).
     var statusBarRevealed = false
     @ObservationIgnored private var revealToken = 0
@@ -116,6 +126,7 @@ final class BrowserModel {
 
     init(context: ModelContext) {
         self.context = context
+        loadHomeDevices()
         restoreSession()
         if tabs.isEmpty { newTab(activate: true) }
     }
@@ -133,8 +144,9 @@ final class BrowserModel {
     // MARK: - Tabs
 
     @discardableResult
-    func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, activate: Bool) -> BrowserTab {
-        let tab = BrowserTab(browser: self, configuration: configuration)
+    func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, isPrivate: Bool = false,
+                activate: Bool) -> BrowserTab {
+        let tab = BrowserTab(browser: self, configuration: configuration, isPrivate: isPrivate)
         tabs.append(tab)
         if activate { activeID = tab.id }
         if let url { tab.load(url) }
@@ -154,6 +166,7 @@ final class BrowserModel {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         tab.webView.stopLoading()
         tabs.remove(at: index)
+        endPrivateSessionIfDone()
         if tabs.isEmpty {
             newTab(activate: true)
         } else if activeID == tab.id {
@@ -174,6 +187,7 @@ final class BrowserModel {
     func closeAll() {
         tabs.forEach { $0.webView.stopLoading() }
         tabs.removeAll()
+        endPrivateSessionIfDone()
         partnerID = nil
         newTab(activate: true)
         if isSplit { ensurePartner() }
@@ -194,6 +208,109 @@ final class BrowserModel {
 
     func openInNewTab(_ url: URL) {
         newTab(url: url, activate: true)
+    }
+
+    /// Opens a link from a page in a tab of its own, which goes back to that page when closed.
+    func openLink(_ url: URL, from tab: BrowserTab, isPrivate: Bool) {
+        focus(tab)
+        newTab(url: url, isPrivate: isPrivate, activate: true).opener = tab
+    }
+
+    /// Opens a link beside the page it came from, turning on split view if needed.
+    func openOnOtherSide(_ url: URL, from tab: BrowserTab) {
+        focus(tab)
+        let other = newTab(url: url, isPrivate: tab.isPrivate, activate: false)
+        other.opener = tab
+        partnerID = other.id
+        if !splitViewEnabled { splitViewEnabled = true }
+    }
+
+    // MARK: - Address bar suggestions
+
+    /// Bookmarks first, then recent pages. Sites whose name starts with the text come before other matches.
+    func suggestions(for typed: String, limit: Int = 5) -> [Suggestion] {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        var marks = FetchDescriptor<Bookmark>(
+            predicate: #Predicate { $0.title.localizedStandardContains(text) || $0.urlString.localizedStandardContains(text) },
+            sortBy: [SortDescriptor(\.created, order: .reverse)])
+        marks.fetchLimit = 20
+        var visits = FetchDescriptor<HistoryEntry>(
+            predicate: #Predicate { $0.title.localizedStandardContains(text) || $0.urlString.localizedStandardContains(text) },
+            sortBy: [SortDescriptor(\.visited, order: .reverse)])
+        visits.fetchLimit = 60
+
+        let found = ((try? context.fetch(marks)) ?? []).map { ($0.title, $0.urlString, true) }
+            + ((try? context.fetch(visits)) ?? []).map { ($0.title, $0.urlString, false) }
+        var seen: Set<String> = []
+        let unique = found.compactMap { title, address, isBookmark -> Suggestion? in
+            // Same name on the same site counts once: login pages often have a new address every time.
+            guard let url = URL(string: address),
+                  seen.insert("\(url.host() ?? "")\(url.port ?? 0) \(title.isEmpty ? address : title)").inserted else { return nil }
+            return Suggestion(title: title, url: url, isBookmark: isBookmark)
+        }
+        let startsWithText = { (s: Suggestion) -> Bool in
+            let host = (s.url.host() ?? "").lowercased()
+            let short = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            return short.hasPrefix(text.lowercased())
+        }
+        return Array((unique.filter(startsWithText) + unique.filter { !startsWithText($0) }).prefix(limit))
+    }
+
+    // MARK: - Home devices
+
+    private func loadHomeDevices() {
+        if let saved = HomeDevices.load() { homeDevices = saved; return }
+        // First run with this feature: pick up devices already in the history.
+        var recent = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.visited, order: .reverse)])
+        recent.fetchLimit = 1000
+        var found: [HomeDevice] = []
+        for entry in (try? context.fetch(recent)) ?? [] {
+            guard let url = URL(string: entry.urlString), let device = HomeDevice(url: url, title: entry.title),
+                  !found.contains(where: { $0.id == device.id }) else { continue }
+            found.append(device)
+            if found.count == HomeDevices.limit { break }
+        }
+        homeDevices = found
+    }
+
+    private func rememberDevice(_ url: URL, title: String) {
+        guard var device = HomeDevice(url: url, title: title) else { return }
+        // Keep the name it already has: it may have been renamed, and page titles change.
+        if let known = homeDevices.first(where: { $0.id == device.id }) { device.name = known.name }
+        guard homeDevices.first != device else { return }
+        homeDevices = Array(([device] + homeDevices.filter { $0.id != device.id }).prefix(HomeDevices.limit))
+    }
+
+    /// Pages often give their name just after they finish loading, so fill it in if it was missing.
+    func titleArrived(for tab: BrowserTab) {
+        guard !tab.isPrivate, !tab.title.isEmpty, let url = tab.url else { return }
+        var recent = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.visited, order: .reverse)])
+        recent.fetchLimit = 1
+        if let last = try? context.fetch(recent).first, last.title.isEmpty, last.urlString == url.absoluteString {
+            last.title = tab.title
+            try? context.save()
+        }
+        if let id = HomeDevice(url: url, title: "")?.id,
+           let index = homeDevices.firstIndex(where: { $0.id == id && $0.name == $0.place }) {
+            homeDevices[index].name = tab.title
+        }
+    }
+
+    private func endPrivateSessionIfDone() {
+        guard !tabs.contains(where: \.isPrivate) else { return }
+        privateBlockerOff = []
+        BrowserTab.endPrivateSession()
+    }
+
+    func renameDevice(_ device: HomeDevice, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = homeDevices.firstIndex(where: { $0.id == device.id }) else { return }
+        homeDevices[index].name = name
+    }
+
+    func removeDevice(_ device: HomeDevice) {
+        homeDevices.removeAll { $0.id == device.id }
     }
 
     // MARK: - Page zoom (per screen mode)
@@ -225,7 +342,8 @@ final class BrowserModel {
     // MARK: - Bookmarks & history
 
     func recordVisit(tab: BrowserTab) {
-        guard let url = tab.url, url.scheme?.hasPrefix("http") == true else { return }
+        guard !tab.isPrivate, let url = tab.url, url.scheme?.hasPrefix("http") == true else { return }
+        rememberDevice(url, title: tab.title)
         let urlString = url.absoluteString
         var recent = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.visited, order: .reverse)])
         recent.fetchLimit = 1
@@ -257,6 +375,7 @@ final class BrowserModel {
     func clearHistory() {
         try? context.delete(model: HistoryEntry.self)
         try? context.save()
+        homeDevices = []
     }
 
     /// Signs out of every website and removes everything they've stored.
@@ -268,7 +387,8 @@ final class BrowserModel {
 
     // MARK: - Per-site content blocker
 
-    func isBlockerEnabled(forHost host: String) -> Bool {
+    func isBlockerEnabled(forHost host: String, isPrivate: Bool = false) -> Bool {
+        if isPrivate, privateBlockerOff.contains(host) { return false }
         let d = FetchDescriptor<SiteSetting>(predicate: #Predicate { $0.host == host })
         return (try? context.fetch(d).first)?.blockerEnabled ?? true
     }
@@ -285,7 +405,14 @@ final class BrowserModel {
 
     func toggleBlockerForActiveSite() {
         guard let tab = activeTab, let host = tab.url?.host() else { return }
-        setBlocker(!isBlockerEnabled(forHost: host), forHost: host)
+        let enable = !isBlockerEnabled(forHost: host, isPrivate: tab.isPrivate)
+        if !tab.isPrivate {
+            setBlocker(enable, forHost: host)
+        } else if enable {
+            privateBlockerOff.remove(host)
+        } else {
+            privateBlockerOff.insert(host)   // saving it would leave a trace of the visit
+        }
         tab.applyBlocker(for: host)
         tab.webView.reload()
     }
@@ -293,8 +420,8 @@ final class BrowserModel {
     // MARK: - Session restore
 
     func saveSession() {
-        // Blank tabs aren't saved, so count positions among the ones that are.
-        let saved = tabs.filter { $0.shownURL != nil }
+        // Blank and private tabs aren't saved, so count positions among the ones that are.
+        let saved = tabs.filter { $0.shownURL != nil && !$0.isPrivate }
         let active = saved.firstIndex { $0.id == activeID } ?? max(0, saved.count - 1)
         UserDefaults.standard.set(["urls": saved.compactMap { $0.shownURL?.absoluteString },
                                    "titles": saved.map(\.title),

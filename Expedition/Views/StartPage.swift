@@ -1,0 +1,106 @@
+import SwiftUI
+import SwiftData
+
+/// What a blank tab shows: Jimothy, home devices and bookmarks.
+struct StartPage: View {
+    @Environment(BrowserModel.self) private var browser
+    let tab: BrowserTab
+    @Query(sort: \Bookmark.created, order: .reverse) private var bookmarks: [Bookmark]
+    @State private var renaming: HomeDevice?
+    @State private var newName = ""
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image("Jimothy")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 96, height: 96)
+                        .accessibilityLabel("Expedition")
+                    if tab.isPrivate {
+                        VStack(spacing: 6) {
+                            Label("Private Tab", systemImage: "eye.slash.fill")
+                                .font(.headline)
+                                .foregroundStyle(.purple)
+                            Text("Pages you open here aren\u{2019}t added to your history. Cookies are forgotten when you close your private tabs. Websites and your network can still see your visit.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: 340)
+                    }
+                    if !browser.homeDevices.isEmpty {
+                        section("On Your Network") {
+                            ForEach(browser.homeDevices) { device in
+                                tile(letter: device.name, name: device.name) { open(device.address) }
+                                    .contextMenu {
+                                        Button { newName = device.name; renaming = device } label: { Label("Rename", systemImage: "pencil") }
+                                        Button(role: .destructive) { browser.removeDevice(device) } label: { Label("Remove", systemImage: "trash") }
+                                    }
+                            }
+                        }
+                    }
+                    if !bookmarks.isEmpty {
+                        section("Bookmarks") {
+                            ForEach(bookmarks.prefix(12)) { b in
+                                tile(letter: (URL(string: b.urlString)?.host() ?? b.title).replacingOccurrences(of: "www.", with: ""),
+                                     name: b.title) { open(b.urlString) }
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 60)
+                .padding(.bottom, 100)   // clear of the address bar
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
+            TextField("Name", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { browser.renameDevice(device, to: newName) }
+        }
+    }
+
+    private func open(_ address: String) {
+        browser.focus(tab)
+        if let url = URL(string: address) { tab.load(url) }
+    }
+
+    private func section(_ title: String, @ViewBuilder tiles: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 16)], spacing: 16, content: tiles)
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 24)
+    }
+
+    private func tile(letter: String, name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Text(letter.prefix(1).uppercased())
+                    .font(.title2.weight(.semibold))
+                    .frame(width: 56, height: 56)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                Text(name).font(.caption).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+}
+
+/// Hides a private page while the app isn't in front.
+struct PrivateCover: View {
+    var body: some View {
+        ZStack {
+            Color(.systemBackground)
+            Image(systemName: "eye.slash.fill").font(.largeTitle).foregroundStyle(.purple)
+        }
+        .ignoresSafeArea()
+    }
+}

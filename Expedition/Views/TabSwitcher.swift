@@ -41,6 +41,11 @@ struct TabSwitcher: View {
                     Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 52, height: 44)
                 }
                 .accessibilityLabel("New Tab")
+                .contextMenu {
+                    Button { browser.newTab(isPrivate: true, activate: true); dismiss() } label: {
+                        Label("New Private Tab", systemImage: "eye.slash")
+                    }
+                }
                 Spacer()
                 Button("Done") { dismiss() }
                     .font(.callout.weight(.semibold))
@@ -58,6 +63,7 @@ struct TabSwitcher: View {
 }
 
 private struct TabCard: View {
+    @Environment(BrowserModel.self) private var browser
     let tab: BrowserTab
     let isActive: Bool
     let onSelect: () -> Void
@@ -65,14 +71,16 @@ private struct TabCard: View {
 
     private var name: String {
         if !tab.title.isEmpty { return tab.title }
-        return tab.shownURL == nil ? "New Tab" : tab.displayHost
+        return tab.shownURL == nil ? (tab.isPrivate ? "New Private Tab" : "New Tab") : tab.displayHost
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 Group {
-                    if let img = tab.snapshot {
+                    if tab.isPrivate, browser.privateCovered {
+                        PrivateCover()
+                    } else if let img = tab.snapshot {
                         Image(uiImage: img).resizable().scaledToFill()
                     } else {
                         ZStack {
@@ -101,7 +109,10 @@ private struct TabCard: View {
                 .buttonStyle(.plain)
                 .padding(8)
             }
-            Text(name)
+            HStack(spacing: 4) {
+                if tab.isPrivate { Image(systemName: "eye.slash.fill").foregroundStyle(.purple) }
+                Text(tab.isPrivate && browser.privateCovered ? "Private Tab" : name)
+            }
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 4)
@@ -109,7 +120,7 @@ private struct TabCard: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
+        .accessibilityLabel(tab.isPrivate ? "\(name), private" : name)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, onSelect)
         .accessibilityAction(named: "Close Tab", onClose)

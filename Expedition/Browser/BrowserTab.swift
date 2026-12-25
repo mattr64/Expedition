@@ -11,6 +11,17 @@ import CryptoKit
 final class BrowserTab: NSObject, Identifiable {
     let id = UUID()
     let webView: WKWebView
+    /// Private tabs leave no history, aren't reopened at launch, and forget cookies once they're all closed.
+    let isPrivate: Bool
+    /// Kept in memory only, and shared by every open private tab.
+    private static var privateStore: WKWebsiteDataStore?
+
+    /// Forgets private cookies and anything else sites stored. Called when the last private tab closes.
+    static func endPrivateSession() {
+        guard let store = privateStore else { return }
+        privateStore = nil
+        Task { await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
+    }
 
     var title: String = ""
     var url: URL?
@@ -58,15 +69,17 @@ final class BrowserTab: NSObject, Identifiable {
     @ObservationIgnored private var lastScrollY: CGFloat = 0
     @ObservationIgnored private var appliedDesktop: Bool?
 
-    init(browser: BrowserModel, configuration: WKWebViewConfiguration? = nil) {
+    init(browser: BrowserModel, configuration: WKWebViewConfiguration? = nil, isPrivate: Bool = false) {
         self.browser = browser
-        let config = configuration ?? BrowserTab.makeConfiguration()
+        self.isPrivate = isPrivate
+        let config = configuration ?? BrowserTab.makeConfiguration(isPrivate: isPrivate)
         let webView = WKWebView(frame: .zero, configuration: config)
         self.webView = webView
         super.init()
 
         webView.allowsBackForwardNavigationGestures = true   // edge swipe back/forward
         webView.allowsLinkPreview = true
+        webView.isFindInteractionEnabled = true
         #if DEBUG
         webView.isInspectable = true
         #endif
@@ -94,18 +107,28 @@ final class BrowserTab: NSObject, Identifiable {
         applyZoom()
     }
 
-    static func makeConfiguration() -> WKWebViewConfiguration {
+    static func makeConfiguration(isPrivate: Bool) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
-        config.websiteDataStore = .default()
+        if isPrivate {
+            let store = privateStore ?? .nonPersistent()
+            privateStore = store
+            config.websiteDataStore = store
+        } else {
+            config.websiteDataStore = .default()
+        }
         return config
     }
 
     private func observe() {
         observations = [
             webView.observe(\.title, options: .new) { [weak self] wv, _ in
-                MainActor.assumeIsolated { self?.title = wv.title ?? "" }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.title = wv.title ?? ""
+                    self.browser?.titleArrived(for: self)
+                }
             },
             webView.observe(\.url, options: .new) { [weak self] wv, _ in
                 MainActor.assumeIsolated { self?.url = wv.url }
@@ -286,7 +309,7 @@ final class BrowserTab: NSObject, Identifiable {
     var blockerActive: Bool {
         guard AppSettings.blockerEnabled else { return false }
         guard let host = url?.host() else { return true }
-        return browser?.isBlockerEnabled(forHost: host) ?? true
+        return browser?.isBlockerEnabled(forHost: host, isPrivate: isPrivate) ?? true
     }
 
     /// Adds or removes the rule list for the site about to load.
@@ -295,13 +318,20 @@ final class BrowserTab: NSObject, Identifiable {
         let enabled: Bool = {
             guard AppSettings.blockerEnabled else { return false }
             guard let host else { return true }
-            return browser?.isBlockerEnabled(forHost: host) ?? true
+            return browser?.isBlockerEnabled(forHost: host, isPrivate: isPrivate) ?? true
         }()
         ContentBlocker.shared.whenReady { list in
             guard let list else { return }
             controller.remove(list)
             if enabled { controller.add(list) }
         }
+    }
+
+    // MARK: - Find on page
+
+    func findOnPage() {
+        browser?.setChromeVisible(false)   // the find bar takes the pill's place
+        webView.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
     // MARK: - Snapshots
@@ -500,9 +530,36 @@ extension BrowserTab: WKUIDelegate {
         guard let browser else { return nil }
         // The new tab arrives sharing this tab's ad blocker and zoom settings. Give it its own.
         configuration.userContentController = WKUserContentController()
-        let tab = browser.newTab(configuration: configuration, activate: true)
+        let tab = browser.newTab(configuration: configuration, isPrivate: isPrivate, activate: true)
         tab.opener = self
         return tab.webView
+    }
+
+    /// Holding a link: adds ways to open it to the usual menu.
+    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+                 completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+        guard let url = elementInfo.linkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let browser else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] suggested in
+            guard let self else { return nil }
+            var actions = [UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                browser.openLink(url, from: self, isPrivate: self.isPrivate)
+            }]
+            if !self.isPrivate {
+                actions.append(UIAction(title: "Open in Private Tab", image: UIImage(systemName: "eye.slash")) { _ in
+                    browser.openLink(url, from: self, isPrivate: true)
+                })
+            }
+            if browser.screenMode == .unfolded {
+                actions.append(UIAction(title: browser.isSplit ? "Open on Other Side" : "Open in Split View",
+                                        image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                    browser.openOnOtherSide(url, from: self)
+                })
+            }
+            return UIMenu(children: [UIMenu(options: .displayInline, children: actions)] + suggested)
+        })
     }
 
     func webViewDidClose(_ webView: WKWebView) {

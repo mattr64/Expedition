@@ -8,10 +8,30 @@ struct BottomPill: View {
     @AppStorage(SettingsKey.desktopSwitchInPill) private var desktopSwitchInPill = false
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
     @State private var text = ""
+    @State private var suggestions: [Suggestion] = []
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
+        VStack(spacing: 8) {
+            if editing, !suggestions.isEmpty {
+                // Less room above the keyboard when the phone is on its side.
+                SuggestionList(suggestions: Array(suggestions.prefix(heightClass == .compact ? 2 : 5))) { picked in
+                    (browser.activeTab ?? browser.newTab(activate: true)).load(picked.url)
+                    editing = false
+                }
+            }
+            pill
+        }
+        .onChange(of: text) { _, typed in
+            // Nothing to suggest until the current address has been changed.
+            let untouched = typed == browser.activeTab?.shownURL?.absoluteString
+            suggestions = editing && !untouched ? browser.suggestions(for: typed) : []
+        }
+    }
+
+    private var pill: some View {
         let tab = browser.activeTab
-        HStack(spacing: 2) {
+        return HStack(spacing: 2) {
             if !editing {
                 iconButton("chevron.backward", enabled: tab.map { $0.canGoBack || $0.canLeaveError } ?? false) { tab?.goBack() }
                 iconButton("chevron.forward", enabled: tab?.canGoForward ?? false) { tab?.webView.goForward() }
@@ -52,6 +72,7 @@ struct BottomPill: View {
         }
         .onChange(of: editing) { _, isEditing in
             if isEditing {
+                suggestions = []
                 text = tab?.shownURL?.absoluteString ?? ""
                 browser.setChromeVisible(true)
             }
@@ -96,6 +117,12 @@ struct BottomPill: View {
             } else {
                 Button { editing = true } label: {
                     HStack(spacing: 5) {
+                        if tab?.isPrivate == true {
+                            Image(systemName: "eye.slash.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.purple)
+                                .accessibilityLabel("Private")
+                        }
                         if let tab, tab.shownURL != nil {
                             Image(systemName: tab.isSecure ? "lock.fill" : "exclamationmark.triangle.fill")
                                 .font(.caption2)
@@ -155,6 +182,7 @@ struct BottomPill: View {
         .accessibilityValue("\(browser.tabs.count) open")
         .contextMenu {
             Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus") }
+            Button { browser.newTab(isPrivate: true, activate: true) } label: { Label("New Private Tab", systemImage: "eye.slash") }
             if let tab = browser.activeTab {
                 Button(role: .destructive) { browser.close(tab) } label: { Label("Close Tab", systemImage: "xmark") }
             }
@@ -177,10 +205,14 @@ struct BottomPill: View {
                 }
                 Section {
                     Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus.square.on.square") }
+                    Button { browser.newTab(isPrivate: true, activate: true) } label: { Label("New Private Tab", systemImage: "eye.slash") }
                     if tab.isLoading {
                         Button { tab.webView.stopLoading() } label: { Label("Stop", systemImage: "xmark") }
                     } else {
                         Button { tab.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                    }
+                    if tab.url != nil, tab.loadError == nil {
+                        Button { tab.findOnPage() } label: { Label("Find on Page", systemImage: "doc.text.magnifyingglass") }
                     }
                     if let url = tab.url {
                         ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }

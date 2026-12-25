@@ -66,6 +66,7 @@ enum SettingsKey {
     }
     static let blockerEnabled = "blockerEnabledGlobal"
     static let session = "savedSession"
+    static let homeDevices = "homeDevices"
     static let statusBarMode = "statusBarMode"
     static let splitView = "splitViewWhenUnfolded"
     static let launchAnimation = "jimothyLaunchAnimation"

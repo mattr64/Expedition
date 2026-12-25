@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct RootView: View {
@@ -142,6 +143,7 @@ struct PaneView: View {
                 LoadErrorView(tab: tab, error: error)
                     .simultaneousGesture(TapGesture().onEnded { browser.focus(tab) })
             }
+            if let tab, tab.isPrivate, browser.privateCovered { PrivateCover() }
             if dimmed {
                 // The inactive pane is slightly dimmed; tap it to make it active.
                 Color.black.opacity(0.12).allowsHitTesting(false)
@@ -151,45 +153,3 @@ struct PaneView: View {
         .onChange(of: tab?.id, initial: true) { tab?.wake() }
     }
 }
-
-struct StartPage: View {
-    @Environment(BrowserModel.self) private var browser
-    let tab: BrowserTab
-    @Query(sort: \Bookmark.created, order: .reverse) private var bookmarks: [Bookmark]
-
-    var body: some View {
-        ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            VStack(spacing: 24) {
-                Image("Jimothy")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 96, height: 96)
-                    .accessibilityLabel("Expedition")
-                if !bookmarks.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 16)], spacing: 16) {
-                        ForEach(bookmarks.prefix(12)) { b in
-                            Button {
-                                browser.focus(tab)
-                                if let url = b.urlString.asNavigableURL() { tab.load(url) }
-                            } label: {
-                                VStack(spacing: 6) {
-                                    Text(String((URL(string: b.urlString)?.host() ?? b.title).replacingOccurrences(of: "www.", with: "").prefix(1)).uppercased())
-                                        .font(.title2.weight(.semibold))
-                                        .frame(width: 56, height: 56)
-                                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                                    Text(b.title).font(.caption).lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(maxWidth: 480)
-                    .padding(.horizontal, 24)
-                }
-            }
-        }
-    }
-}
-
-import SwiftData

@@ -48,6 +48,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = URLContexts.first?.url { browser?.openInNewTab(url) }
     }
 
+    // Private pages are covered whenever the app isn't in front, so they don't show in the app switcher.
+    func sceneWillResignActive(_ scene: UIScene) { browser?.privateCovered = true }
+    func sceneDidBecomeActive(_ scene: UIScene) { browser?.privateCovered = false }
+
     func sceneDidEnterBackground(_ scene: UIScene) {
         browser?.saveSession()
     }

@@ -30,6 +30,14 @@ final class Downloads: NSObject {
     /// Downloads that haven't been given a name yet (WebKit doesn't keep them alive itself).
     @ObservationIgnored private var starting: [WKDownload] = []
 
+    /// Files wait here until they've been saved somewhere. Anything left from last time is cleared out.
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "Downloads")
+
+    private override init() {
+        super.init()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     func start(_ download: WKDownload) {
         download.delegate = self
         starting.append(download)
@@ -64,7 +72,7 @@ extension Downloads: WKDownloadDelegate {
               await Presenter.ask("Download “\(name)”?", message: details,
                                   buttons: [("Cancel", .cancel), ("Download", .default)], on: host).0 == 1 else { return nil }
 
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = folder.appending(path: UUID().uuidString)
         guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
         let item = DownloadItem(name: name, file: folder.appending(path: name), download: download)
         item.observation = download.progress.observe(\.fractionCompleted) { [weak item] progress, _ in
