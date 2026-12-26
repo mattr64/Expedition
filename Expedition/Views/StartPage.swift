@@ -44,8 +44,8 @@ struct StartPage: View {
                     if !bookmarks.isEmpty {
                         section("Bookmarks") {
                             ForEach(bookmarks.prefix(12)) { b in
-                                tile(letter: (URL(string: b.urlString)?.host() ?? b.title).replacingOccurrences(of: "www.", with: ""),
-                                     name: b.title) { open(b.urlString) }
+                                let name = label(for: b)
+                                tile(letter: name, name: name) { open(b.urlString) }
                             }
                         }
                     }
@@ -62,6 +62,14 @@ struct StartPage: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { browser.renameDevice(device, to: newName) }
         }
+    }
+
+    /// The bookmark's title, or its site when it has none.
+    private func label(for bookmark: Bookmark) -> String {
+        let title = bookmark.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        let host = URL(string: bookmark.urlString)?.host() ?? bookmark.urlString
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     private func open(_ address: String) {
@@ -81,7 +89,7 @@ struct StartPage: View {
     private func tile(letter: String, name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                Text(letter.prefix(1).uppercased())
+                Text(String(letter.first { $0.isLetter || $0.isNumber } ?? letter.first ?? "?").uppercased())
                     .font(.title2.weight(.semibold))
                     .frame(width: 56, height: 56)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
