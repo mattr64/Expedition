@@ -51,7 +51,7 @@ struct StartPage: View {
                     }
                 }
                 .padding(.top, 60)
-                .padding(.bottom, 100)   // clear of the address bar
+                .padding(.bottom, browser.isSplit ? 140 : 100)   // clear of the address bar, which can be two lines in split view
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)

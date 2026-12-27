@@ -32,7 +32,7 @@ struct RootView: View {
 
                 VStack(spacing: 8) {
                     ForEach(Downloads.shared.items) { DownloadStrip(item: $0) }
-                    BottomPill()
+                    BottomPill(stacked: browser.isSplit && segment.width < 400)
                 }
                     .frame(maxWidth: min(segment.width - 24, 560))
                     .frame(width: segment.width)

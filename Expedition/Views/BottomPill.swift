@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The single floating control: back, forward, address/search, tabs, menu.
 struct BottomPill: View {
+    /// Two lines, address above buttons, for a split page too narrow to fit both on one.
+    var stacked = false
     @Environment(BrowserModel.self) private var browser
     @State private var editing = false
     @FocusState private var fieldFocused: Bool
@@ -31,35 +33,34 @@ struct BottomPill: View {
 
     private var pill: some View {
         let tab = browser.activeTab
-        return HStack(spacing: 2) {
-            if !editing {
-                iconButton("chevron.backward", enabled: tab.map { $0.canGoBack || $0.canLeaveError } ?? false) { tab?.goBack() }
-                iconButton("chevron.forward", enabled: tab?.canGoForward ?? false) { tab?.webView.goForward() }
+        let twoLines = stacked && !editing
+        return VStack(spacing: 0) {
+            HStack(spacing: 2) {
+                if !editing, !stacked { backForward(tab) }
+                addressField(tab)
+                if editing {
+                    Button("Cancel") { editing = false }
+                        .font(.body)
+                        .padding(.horizontal, 10)
+                } else if !stacked {
+                    controls(tab)
+                }
             }
-
-            addressField(tab)
-
-            if editing {
-                Button("Cancel") { editing = false }
-                    .font(.body)
-                    .padding(.horizontal, 10)
-            } else {
-                if desktopSwitchInPill, let tab, tab.url != nil {
-                    desktopSwitch(tab)
+            .frame(height: twoLines ? 44 : 52)
+            if twoLines {
+                HStack(spacing: 2) {
+                    backForward(tab)
+                    Spacer(minLength: 0)
+                    controls(tab)
                 }
-                if statusBarMode == StatusBarMode.inAddressBar.rawValue {
-                    PillStatus()
-                }
-                if browser.screenMode == .unfolded { splitButton }
-                tabsButton
-                menuButton(tab)
+                .frame(height: 44)
             }
         }
         .padding(.horizontal, 6)
-        .frame(height: 52)
+        .padding(.vertical, twoLines ? 2 : 0)
         .overlay(alignment: .bottom) { progressBar(tab) }
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .padding(.horizontal, 12)
+        .glassEffect(.regular.interactive(), in: twoLines ? AnyShape(RoundedRectangle(cornerRadius: 26, style: .continuous)) : AnyShape(Capsule()))
+        .padding(.horizontal, stacked ? 0 : 12)
         .padding(.bottom, 4)
         .animation(.snappy(duration: 0.2), value: editing)
         .onChange(of: browser.focusAddressBar) { _, focus in
@@ -81,6 +82,25 @@ struct BottomPill: View {
     }
 
     // MARK: - Pieces
+
+    @ViewBuilder
+    private func backForward(_ tab: BrowserTab?) -> some View {
+        iconButton("chevron.backward", enabled: tab.map { $0.canGoBack || $0.canLeaveError } ?? false) { tab?.goBack() }
+        iconButton("chevron.forward", enabled: tab?.canGoForward ?? false) { tab?.webView.goForward() }
+    }
+
+    @ViewBuilder
+    private func controls(_ tab: BrowserTab?) -> some View {
+        if desktopSwitchInPill, let tab, tab.url != nil {
+            desktopSwitch(tab)
+        }
+        if statusBarMode == StatusBarMode.inAddressBar.rawValue {
+            PillStatus()
+        }
+        if browser.screenMode == .unfolded { splitButton }
+        tabsButton
+        menuButton(tab)
+    }
 
     private func addressField(_ tab: BrowserTab?) -> some View {
         ZStack {
