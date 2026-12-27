@@ -19,13 +19,13 @@ struct RootView: View {
                     if browser.isSplit {
                         let (left, right) = browser.splitTabs
                         HStack(spacing: 0) {
-                            PaneView(tab: left, dimmed: !browser.activeOnLeft)
+                            PaneView(tab: left)
                                 .frame(width: split.leftWidth)
                             Color.black.frame(width: split.gap)
-                            PaneView(tab: right, dimmed: browser.activeOnLeft)
+                            PaneView(tab: right)
                         }
                     } else {
-                        PaneView(tab: browser.activeTab, dimmed: false)
+                        PaneView(tab: browser.activeTab)
                     }
                 }
                 .ignoresSafeArea(.container)
@@ -123,10 +123,10 @@ struct RootView: View {
 }
 
 /// One browser pane: the tab's page, or the start page for a blank tab.
+/// In split view both look the same; the address bar sits under the active one.
 struct PaneView: View {
     @Environment(BrowserModel.self) private var browser
     let tab: BrowserTab?
-    let dimmed: Bool
 
     var body: some View {
         ZStack {
@@ -144,12 +144,7 @@ struct PaneView: View {
                     .simultaneousGesture(TapGesture().onEnded { browser.focus(tab) })
             }
             if let tab, tab.isPrivate, browser.privateCovered { PrivateCover() }
-            if dimmed {
-                // The inactive pane is slightly dimmed; tap it to make it active.
-                Color.black.opacity(0.12).allowsHitTesting(false)
-            }
         }
-        .animation(.easeInOut(duration: 0.15), value: dimmed)
         .onChange(of: tab?.id, initial: true) { tab?.wake() }
     }
 }
