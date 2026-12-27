@@ -48,6 +48,6 @@ Choose **Data Not Collected**. The app has no accounts, analytics, ads or server
 
 ## Notes for the reviewer
 
-Expedition is a WebKit (WKWebView) browser. No account or login is needed. To see Split View on iPhone Duo, unfold the phone and turn on Split View in the ••• menu. NSAllowsArbitraryLoadsInWebContent is set so that people can open http pages, and NSAllowsLocalNetworking so that they can open devices on their own network, for example a router at 192.168.1.1.
+Expedition is a WebKit (WKWebView) browser. No account or login is needed. To see Split View on iPhone Duo, unfold the phone and tap the Split View button in the address bar. NSAllowsArbitraryLoadsInWebContent is set so that people can open http pages, and NSAllowsLocalNetworking so that they can open devices on their own network, for example a router at 192.168.1.1.
 
 The review contact is filled in on App Store Connect. The app is set to the UK, New Zealand and the USA.

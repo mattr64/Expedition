@@ -50,6 +50,7 @@ struct BottomPill: View {
                 if statusBarMode == StatusBarMode.inAddressBar.rawValue {
                     PillStatus()
                 }
+                if browser.screenMode == .unfolded { splitButton }
                 tabsButton
                 menuButton(tab)
             }
@@ -164,6 +165,24 @@ struct BottomPill: View {
                 Button { tab.setDesktop(nil) } label: { Label("Use Default Site Version", systemImage: "arrow.uturn.backward") }
             }
         }
+    }
+
+    /// One-tap split view, only there when the phone is unfolded.
+    private var splitButton: some View {
+        let on = browser.splitViewEnabled
+        return Button {
+            browser.splitViewEnabled.toggle()
+        } label: {
+            Image(systemName: on ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? Color.accentColor : Color.primary)
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Split View")
+        .accessibilityValue(on ? "On" : "Off")
     }
 
     private var tabsButton: some View {

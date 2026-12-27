@@ -159,7 +159,6 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                     Toggle("Split View When Unfolded", isOn: Binding(get: { browser.splitViewEnabled },
                                                                      set: { browser.splitViewEnabled = $0 }))
-                    Toggle("Jimothy on Launch", isOn: $launchAnimation)
                 } header: {
                     Text("Display")
                 } footer: {
@@ -210,6 +209,9 @@ struct SettingsView: View {
                     Text("Privacy")
                 } footer: {
                     Text("Signs you out of websites. Your bookmarks, history and open tabs stay.")
+                }
+                Section("Jimothy") {
+                    Toggle("Jimothy on Launch", isOn: $launchAnimation)
                 }
             }
         }
