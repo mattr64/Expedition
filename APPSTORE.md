@@ -1,6 +1,6 @@
 # App Store listing: Expedition Web Browser
 
-This is a copy of what is saved in App Store Connect (app ID 6840836136) as of 25 December 2026.
+This is a copy of what is saved in App Store Connect (app ID 6840836136) as of 27 December 2026.
 App Store Connect is the live copy. Update this file if you change the listing there.
 
 | Field | Value |
@@ -29,6 +29,8 @@ foldable,split screen,ad blocker,content blocker,tabs,internet,fold,search,bookm
 I made Expedition because I wanted a browser that makes good use of the iPhone Duo's big screen.
 
 When the phone is unfolded, you can turn on Split View and have two websites open side by side. It's handy for comparing flights, or for keeping a recipe open while you order the ingredients. Expedition also asks for the desktop version of websites when you unfold, and goes back to the mobile version when you fold. You can change that in Settings.
+
+You can choose the page zoom for each way you hold the phone. Folded, One Page and Split View each have their own setting for portrait and landscape. You might shrink pages a little in Split View to fit more in, and make them bigger when the phone is folded. Expedition switches between them as you fold, unfold or turn it.
 
 The address bar, tabs and menu are all in one small bar at the bottom of the screen, so you can reach them with your thumb. It slides out of the way as you scroll down.
 
