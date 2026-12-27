@@ -47,21 +47,56 @@ enum ScreenMode: String {
     case foldedPortrait, foldedLandscape, unfolded
 }
 
+/// Every way a page can be shown. Each one has its own page zoom.
+enum PageLayout: String, CaseIterable {
+    case foldedPortrait, foldedLandscape, onePagePortrait, onePageLandscape, splitPortrait, splitLandscape
+
+    enum Group: CaseIterable {
+        case folded, onePage, split
+        var name: String {
+            switch self {
+            case .folded: "Folded"
+            case .onePage: "One Page"
+            case .split: "Split View"
+            }
+        }
+    }
+
+    var group: Group {
+        switch self {
+        case .foldedPortrait, .foldedLandscape: .folded
+        case .onePagePortrait, .onePageLandscape: .onePage
+        case .splitPortrait, .splitLandscape: .split
+        }
+    }
+
+    var isLandscape: Bool {
+        switch self {
+        case .foldedLandscape, .onePageLandscape, .splitLandscape: true
+        case .foldedPortrait, .onePagePortrait, .splitPortrait: false
+        }
+    }
+}
+
 enum SettingsKey {
     static let searchEngine = "searchEngine"
     static let desktopUnfolded = "desktopUnfolded"
     static let desktopFoldedLandscape = "desktopFoldedLandscape"
     static let desktopFoldedPortrait = "desktopFoldedPortrait"
     static let desktopSwitchInPill = "desktopSwitchInPill"
+    /// Before 1.1 there was one zoom for everything unfolded. Still the starting point for the four that replaced it.
     static let zoomUnfolded = "zoomUnfolded"
     static let zoomFoldedLandscape = "zoomFoldedLandscape"
     static let zoomFoldedPortrait = "zoomFoldedPortrait"
 
-    static func zoom(for mode: ScreenMode) -> String {
-        switch mode {
-        case .unfolded: zoomUnfolded
-        case .foldedLandscape: zoomFoldedLandscape
+    static func zoom(for layout: PageLayout) -> String {
+        switch layout {
         case .foldedPortrait: zoomFoldedPortrait
+        case .foldedLandscape: zoomFoldedLandscape
+        case .onePagePortrait: "zoomOnePagePortrait"
+        case .onePageLandscape: "zoomOnePageLandscape"
+        case .splitPortrait: "zoomSplitPortrait"
+        case .splitLandscape: "zoomSplitLandscape"
         }
     }
     static let blockerEnabled = "blockerEnabledGlobal"
@@ -88,15 +123,17 @@ enum AppSettings {
     /// Page zoom steps offered in Settings and the ••• menu (percent).
     static let zoomSteps = [50, 60, 67, 75, 80, 85, 90, 100, 110, 125, 150, 175]
 
-    /// Page zoom (percent) for this screen mode. Below 100 fits more of the page,
+    /// Page zoom (percent) for this layout. Below 100 fits more of the page,
     /// as if the screen had a higher resolution.
-    static func zoomPercent(in mode: ScreenMode) -> Int {
-        let v = UserDefaults.standard.integer(forKey: SettingsKey.zoom(for: mode))
+    static func zoomPercent(in layout: PageLayout) -> Int {
+        let d = UserDefaults.standard
+        var v = d.integer(forKey: SettingsKey.zoom(for: layout))
+        if v == 0, layout.group != .folded { v = d.integer(forKey: SettingsKey.zoomUnfolded) }
         return v == 0 ? 100 : v
     }
 
-    static func setZoomPercent(_ value: Int, in mode: ScreenMode) {
-        UserDefaults.standard.set(value, forKey: SettingsKey.zoom(for: mode))
+    static func setZoomPercent(_ value: Int, in layout: PageLayout) {
+        UserDefaults.standard.set(value, forKey: SettingsKey.zoom(for: layout))
     }
 
     static var blockerEnabled: Bool {

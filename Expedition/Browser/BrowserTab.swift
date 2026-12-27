@@ -270,7 +270,7 @@ final class BrowserTab: NSObject, Identifiable {
 
     func applyZoom() {
         guard let browser else { return }
-        let percent = AppSettings.zoomPercent(in: browser.screenMode)
+        let percent = AppSettings.zoomPercent(in: browser.pageLayout)
         // The width this page actually gets (half the screen in split view).
         let screenWidth = webView.bounds.width > 0 ? webView.bounds.width : browser.screenSize.width
         let width: Int? = (percent == 100 || screenWidth <= 0) ? nil : Int((screenWidth * 100 / CGFloat(percent)).rounded())

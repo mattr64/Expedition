@@ -45,6 +45,7 @@ final class BrowserModel {
         didSet {
             UserDefaults.standard.set(splitViewEnabled, forKey: SettingsKey.splitView)
             if isSplit { ensurePartner() }
+            tabs.forEach { $0.applyZoom() }
             activeTab?.reloadIfDesktopModeChanged()
             partnerTab?.reloadIfDesktopModeChanged()
         }
@@ -55,6 +56,18 @@ final class BrowserModel {
     var activeOnLeft = true
 
     var isSplit: Bool { splitViewEnabled && screenMode == .unfolded }
+
+    /// How pages are being shown right now.
+    var pageLayout: PageLayout {
+        let landscape = screenSize.width > screenSize.height
+        switch screenMode {
+        case .foldedPortrait: return .foldedPortrait
+        case .foldedLandscape: return .foldedLandscape
+        case .unfolded:
+            if isSplit { return landscape ? .splitLandscape : .splitPortrait }
+            return landscape ? .onePageLandscape : .onePagePortrait
+        }
+    }
 
     var partnerTab: BrowserTab? {
         guard let partnerID, partnerID != activeID else { return nil }
@@ -313,9 +326,9 @@ final class BrowserModel {
         homeDevices.removeAll { $0.id == device.id }
     }
 
-    // MARK: - Page zoom (per screen mode)
+    // MARK: - Page zoom (one for each page layout)
 
-    var zoomPercent: Int { AppSettings.zoomPercent(in: screenMode) }
+    var zoomPercent: Int { AppSettings.zoomPercent(in: pageLayout) }
 
     func stepZoom(_ direction: Int) {
         let steps = AppSettings.zoomSteps
@@ -325,8 +338,9 @@ final class BrowserModel {
         setZoom(next)
     }
 
-    func setZoom(_ percent: Int) {
-        AppSettings.setZoomPercent(percent, in: screenMode)
+    /// Sets the zoom for one layout, or the current one.
+    func setZoom(_ percent: Int, in layout: PageLayout? = nil) {
+        AppSettings.setZoomPercent(percent, in: layout ?? pageLayout)
         tabs.forEach { $0.applyZoom() }
         zoomRevision += 1
     }

@@ -126,13 +126,6 @@ struct LinkRow: View {
     }
 }
 
-private func zoomPicker(_ title: String, selection: Binding<Int>) -> some View {
-    Picker(title, selection: selection) {
-        ForEach(AppSettings.zoomSteps, id: \.self) { Text("\($0)%").tag($0) }
-    }
-    .pickerStyle(.menu)
-}
-
 struct SettingsView: View {
     @Environment(BrowserModel.self) private var browser
     @AppStorage(SettingsKey.searchEngine) private var engine = SearchEngine.duckDuckGo.rawValue
@@ -140,9 +133,6 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.desktopFoldedLandscape) private var desktopFoldedLandscape = false
     @AppStorage(SettingsKey.desktopFoldedPortrait) private var desktopFoldedPortrait = false
     @AppStorage(SettingsKey.desktopSwitchInPill) private var desktopSwitchInPill = false
-    @AppStorage(SettingsKey.zoomUnfolded) private var zoomUnfolded = 100
-    @AppStorage(SettingsKey.zoomFoldedLandscape) private var zoomFoldedLandscape = 100
-    @AppStorage(SettingsKey.zoomFoldedPortrait) private var zoomFoldedPortrait = 100
     @AppStorage(SettingsKey.blockerEnabled) private var blocker = true
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
     @AppStorage(SettingsKey.launchAnimation) private var launchAnimation = true
@@ -160,9 +150,7 @@ struct SettingsView: View {
                     Toggle("Split View When Unfolded", isOn: Binding(get: { browser.splitViewEnabled },
                                                                      set: { browser.splitViewEnabled = $0 }))
                 } header: {
-                    Text("Display")
-                } footer: {
-                    Text("\"In Address Bar\" hides the corner clock after a few seconds and shows the time, battery and connection in the address bar instead (tap it to peek at the full status bar). Split view shows two tabs side by side when unfolded: tap a side to control it with the address bar.")
+                    InfoHeader(title: "Display", info: "In Address Bar hides the corner clock after a few seconds and shows the time, battery and connection in the address bar. Tap them to see the full status bar for a moment.\n\nSplit view shows two pages side by side when the phone is unfolded. Tap a page to use the address bar with it.")
                 }
                 Section("Search") {
                     Picker("Search Engine", selection: $engine) {
@@ -171,34 +159,22 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                 }
                 Section {
-                    Toggle("Unfolded", isOn: $desktopUnfolded)
-                    Toggle("Folded, Landscape", isOn: $desktopFoldedLandscape)
-                    Toggle("Folded, Portrait", isOn: $desktopFoldedPortrait)
+                    desktopToggle("Folded, Portrait", .foldedPortrait, $desktopFoldedPortrait)
+                    desktopToggle("Folded, Landscape", .foldedLandscape, $desktopFoldedLandscape)
+                    desktopToggle("One Page", .onePageLandscape, $desktopUnfolded)
+                    Toggle("Switch in Address Bar", isOn: $desktopSwitchInPill)
                 } header: {
-                    Text("Request Desktop Site When…")
-                } footer: {
-                    Text("Pages switch automatically as you fold, unfold or rotate. Each tab can override this from the ••• menu or the address-bar switch.")
+                    InfoHeader(title: "Desktop Sites", info: "Choose when to ask websites for their desktop version. Pages change over as you fold, unfold or turn the phone. Split view uses the Folded, Portrait setting, because each page is about that size.\n\nSwitch in Address Bar adds a button for changing just the tab you\u{2019}re on. It\u{2019}s in the ••• menu too.")
                 }
                 Section {
-                    zoomPicker("Unfolded", selection: $zoomUnfolded)
-                    zoomPicker("Folded, Landscape", selection: $zoomFoldedLandscape)
-                    zoomPicker("Folded, Portrait", selection: $zoomFoldedPortrait)
+                    ForEach(PageLayout.Group.allCases, id: \.self) { ZoomRow(group: $0) }
                 } header: {
-                    Text("Page Zoom")
-                } footer: {
-                    Text("Below 100% fits more on screen, as if the display had a higher resolution. Quick-adjust from the ••• menu.")
-                }
-                Section {
-                    Toggle("Desktop Switch in Address Bar", isOn: $desktopSwitchInPill)
-                } footer: {
-                    Text("Adds a one-tap desktop/mobile switch to the address bar for the current tab.")
+                    InfoHeader(title: "Page Zoom", info: "Each way of holding the phone has its own zoom, for portrait and landscape. The blue drawing is how you\u{2019}re holding it now.\n\nBelow 100% fits more of the page on the screen, and above 100% makes everything bigger. You can also change it from the ••• menu.")
                 }
                 Section {
                     Toggle("Block Ads & Trackers", isOn: $blocker)
                 } header: {
-                    Text("Content Blocker")
-                } footer: {
-                    Text("Turn it off for a single site from the ••• menu.")
+                    InfoHeader(title: "Content Blocker", info: "Blocks many common ads and trackers. If a website doesn\u{2019}t work properly, you can allow ads on just that site from the ••• menu.")
                 }
                 Section {
                     Button("Clear Cookies & Website Data", role: .destructive) { confirmClearData = true }
@@ -219,11 +195,17 @@ struct SettingsView: View {
             browser.tabs.forEach { $0.applyBlocker(for: $0.url?.host()) }
             browser.visibleTabs.filter { $0.url != nil }.forEach { $0.reload() }
         }
-        .onChange(of: [zoomUnfolded, zoomFoldedLandscape, zoomFoldedPortrait]) { _, _ in
-            browser.tabs.forEach { $0.applyZoom() }
-        }
         .onChange(of: [desktopUnfolded, desktopFoldedLandscape, desktopFoldedPortrait]) { _, _ in
             browser.visibleTabs.forEach { $0.reloadIfDesktopModeChanged() }
+        }
+    }
+
+    private func desktopToggle(_ title: String, _ layout: PageLayout, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 10) {
+                ScreenIcon(layout: layout)
+                Text(title)
+            }
         }
     }
 }
