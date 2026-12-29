@@ -73,6 +73,7 @@ struct BottomPill: View {
             if !focused { editing = false }
         }
         .onChange(of: editing) { _, isEditing in
+            browser.editingAddress = isEditing
             if isEditing {
                 suggestions = []
                 text = tab?.shownURL?.absoluteString ?? ""
@@ -233,6 +234,13 @@ struct BottomPill: View {
 
     private func menuButton(_ tab: BrowserTab?) -> some View {
         Menu {
+            // One row at the near end of the menu, or a long menu hides these on a short screen.
+            ControlGroup {
+                Button { browser.sheet = .bookmarks } label: { Label("Bookmarks", systemImage: "book") }
+                Button { browser.sheet = .history } label: { Label("History", systemImage: "clock") }
+                Button { browser.sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
+            }
+            .controlGroupStyle(.menu)
             if let tab {
                 Section {
                     let _ = browser.zoomRevision
@@ -255,6 +263,9 @@ struct BottomPill: View {
                     }
                     if tab.url != nil, tab.loadError == nil {
                         Button { tab.findOnPage() } label: { Label("Find on Page", systemImage: "doc.text.magnifyingglass") }
+                    }
+                    if tab.url != nil, tab.loadError == nil {
+                        Button { browser.markUpPage() } label: { Label("Mark Up Page", systemImage: "pencil.tip.crop.circle") }
                     }
                     if let url = tab.url {
                         ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -289,11 +300,6 @@ struct BottomPill: View {
                         Label("Split View", systemImage: "rectangle.split.2x1")
                     }
                 }
-            }
-            Section {
-                Button { browser.sheet = .bookmarks } label: { Label("Bookmarks", systemImage: "book") }
-                Button { browser.sheet = .history } label: { Label("History", systemImage: "clock") }
-                Button { browser.sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
             }
         } label: {
             Image(systemName: "ellipsis")

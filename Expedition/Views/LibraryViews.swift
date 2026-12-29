@@ -137,6 +137,8 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.blockerEnabled) private var blocker = true
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
     @AppStorage(SettingsKey.launchAnimation) private var launchAnimation = true
+    @AppStorage(SettingsKey.livelyJimothy) private var livelyJimothy = true
+    @AppStorage(SettingsKey.tabStrip) private var tabStrip = AppSettings.tabStripDefault
     @State private var confirmClearData = false
 
     var body: some View {
@@ -150,8 +152,9 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                     Toggle(Device.isPad ? "Split View" : "Split View When Unfolded", isOn: Binding(get: { browser.splitViewEnabled },
                                                                      set: { browser.splitViewEnabled = $0 }))
+                    Toggle("Row of Tabs", isOn: $tabStrip)
                 } header: {
-                    InfoHeader(title: "Display", info: "In Address Bar hides the corner clock after a few seconds and shows the time, battery and connection in the address bar. Tap them to see the full status bar for a moment.\n\nSplit view shows two pages side by side \(Device.isPad ? "when the window is wide enough" : "when the phone is unfolded"). Tap a page to use the address bar with it.")
+                    InfoHeader(title: "Display", info: "In Address Bar hides the corner clock after a few seconds and shows the time, battery and connection in the address bar. Tap them to see the full status bar for a moment.\n\nSplit view shows two pages side by side \(Device.isPad ? "when the window is wide enough" : "when the phone is unfolded"). Tap a page to use the address bar with it.\(Device.isPad ? " Drag the bar between them to give one more room, or double-tap it to make them even." : "") You can also drag a link from a page to the other side.\n\nRow of Tabs shows your tabs along the top when \(Device.isPad ? "the window is wide enough" : "the phone is unfolded and on its side").")
                 }
                 Section("Search") {
                     Picker("Search Engine", selection: $engine) {
@@ -195,6 +198,7 @@ struct SettingsView: View {
                 }
                 Section("Jimothy") {
                     Toggle("Jimothy on Launch", isOn: $launchAnimation)
+                    Toggle("Lively on the Start Page", isOn: $livelyJimothy)
                 }
             }
         }

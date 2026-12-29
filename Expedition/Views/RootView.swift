@@ -5,7 +5,10 @@ struct RootView: View {
     @Environment(BrowserModel.self) private var browser
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
     @AppStorage(SettingsKey.launchAnimation) private var launchAnimation = true
+    @AppStorage(SettingsKey.tabStrip) private var tabStrip = AppSettings.tabStripDefault
     @State private var showJimothy = true
+
+    private var showsTabStrip: Bool { tabStrip && browser.fitsTabStrip }
 
     var body: some View {
         @Bindable var browser = browser
@@ -21,15 +24,29 @@ struct RootView: View {
                         HStack(spacing: 0) {
                             PaneView(tab: left)
                                 .frame(width: split.leftWidth)
-                            Color.black.frame(width: split.gap)
+                            if Device.isPad {
+                                SplitDivider(totalWidth: geo.size.width).zIndex(1)
+                            } else {
+                                Color.black.frame(width: split.gap)
+                            }
                             PaneView(tab: right)
                         }
                     } else {
                         PaneView(tab: browser.activeTab)
                     }
                 }
-                // In an iPad window, start below its close and resize buttons so they don't cover the page.
-                .padding(.top, windowButtonsHeight(in: geo))
+                .overlay { dropZone(split: split, width: geo.size.width) }
+                // Start below the row of tabs, or an iPad window's close and resize buttons.
+                .padding(.top, topInset(in: geo))
+                .overlay(alignment: .top) {
+                    if showsTabStrip {
+                        TabStrip()
+                            .padding(.leading, windowButtons(in: geo).width + 8)
+                            .padding(.trailing, 8)
+                            .frame(height: topInset(in: geo), alignment: .bottom)
+                            .background(Color(.secondarySystemBackground))
+                    }
+                }
                 .ignoresSafeArea(.container)
 
                 VStack(spacing: 8) {
@@ -64,12 +81,14 @@ struct RootView: View {
         .duoNoVerticalBar()
         // Clock & status icons fade out with the pill while reading (optional in Settings).
         .statusBarHidden(statusBarHidden)
-        .onAppear { browser.revealStatusBar(for: 3) }
+        // With tabs along the top the clock would push them down, so it only comes when asked for.
+        .onAppear { if !showsTabStrip { browser.revealStatusBar(for: 3) } }
         .animation(.easeInOut(duration: 0.25), value: browser.chromeVisible)
         .persistentSystemOverlays(.automatic)
         .fullScreenCover(isPresented: $browser.showingTabs) {
             TabSwitcher().duoNoVerticalBar()
         }
+        .fullScreenCover(item: $browser.markup) { MarkupView(page: $0).duoNoVerticalBar() }
         .sheet(item: $browser.sheet) { sheet in
             Group {
                 switch sheet {
@@ -97,6 +116,10 @@ struct RootView: View {
     /// (even while the phone lies flat), otherwise down the middle.
     private func splitLayout(in geo: GeometryProxy) -> (leftWidth: CGFloat, gap: CGFloat) {
         let width = geo.size.width
+        if Device.isPad {
+            let gap = SplitDivider.width
+            return ((width - gap) * BrowserModel.clampedSplit(browser.splitFraction, width: width), gap)
+        }
         if #available(iOS 27.1, *),
            let hinge = geo.reservedRegions(kind: .division, options: .includeInactive)
             .first(where: { $0.frame.height > $0.frame.width }) {
@@ -108,13 +131,34 @@ struct RootView: View {
         return (width / 2 - 0.5, 1)
     }
 
-    /// Height of the strip holding an iPad window's buttons, or 0 when there aren't any.
-    private func windowButtonsHeight(in geo: GeometryProxy) -> CGFloat {
-        guard Device.isPad else { return 0 }
+    /// Where a dragged link can go: over the page it didn't come from, or the right-hand side of a single page.
+    @ViewBuilder
+    private func dropZone(split: (leftWidth: CGFloat, gap: CGFloat), width: CGFloat) -> some View {
+        if let link = browser.draggedLink, browser.screenMode == .unfolded {
+            let onLeft = browser.isSplit && browser.splitTabs.0 !== link.tab
+            let zone = !browser.isSplit ? width * 0.36 : onLeft ? split.leftWidth : width - split.leftWidth - split.gap
+            LinkDropZone(link: link)
+                .frame(width: zone)
+                .frame(maxWidth: .infinity, alignment: onLeft ? .leading : .trailing)
+                .transition(.opacity)
+        }
+    }
+
+    /// Room left above the page.
+    private func topInset(in geo: GeometryProxy) -> CGFloat {
+        let buttons = windowButtons(in: geo).height
+        guard showsTabStrip else { return buttons }
+        // Full screen, the tabs also move down for the clock when it's showing.
+        return max(buttons, TabStrip.height) + (buttons > 0 ? 0 : geo.safeAreaInsets.top)
+    }
+
+    /// Size of the corner holding an iPad window's buttons, or zero when there aren't any.
+    private func windowButtons(in geo: GeometryProxy) -> CGSize {
+        guard Device.isPad else { return .zero }
         let corner = geo.containerCornerInsets.topLeading
         // Wider than the plain rounded corner on the other side means there are buttons in it.
-        guard corner.width > geo.containerCornerInsets.topTrailing.width, corner.width > 40 else { return 0 }
-        return max(0, corner.height - geo.safeAreaInsets.top)   // the same whether or not the clock is showing
+        guard corner.width > geo.containerCornerInsets.topTrailing.width, corner.width > 40 else { return .zero }
+        return CGSize(width: corner.width, height: max(0, corner.height - geo.safeAreaInsets.top))   // the same whether or not the clock is showing
     }
 
     /// Where the pill may sit horizontally. If the fold (a "division" reserved region)
@@ -149,6 +193,7 @@ struct PaneView: View {
                 StartPage(tab: tab)
                     .ignoresSafeArea(.keyboard)
                     .simultaneousGesture(TapGesture().onEnded { browser.focus(tab) })
+                    .clipped()   // Jimothy sometimes leaves by the side
             }
             if let tab, let error = tab.loadError {
                 LoadErrorView(tab: tab, error: error)

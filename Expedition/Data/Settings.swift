@@ -113,6 +113,10 @@ enum SettingsKey {
     static let homeDevices = "homeDevices"
     static let statusBarMode = "statusBarMode"
     static let splitView = "splitViewWhenUnfolded"
+    /// Where the pages meet on iPad (0 to 1).
+    static let splitFraction = "splitFraction"
+    static let tabStrip = "tabStrip"
+    static let livelyJimothy = "livelyJimothy"
     static let launchAnimation = "jimothyLaunchAnimation"
 }
 
@@ -134,6 +138,9 @@ enum AppSettings {
         guard Device.isPad else { return wantsDesktop(in: .foldedPortrait) }
         return UserDefaults.standard.object(forKey: SettingsKey.desktopSplit) as? Bool ?? false
     }
+    /// The row of tabs along the top: on to begin with on iPad, off on iPhone Duo.
+    @MainActor static var tabStripDefault: Bool { Device.isPad }
+
     /// Page zoom steps offered in Settings and the ••• menu (percent).
     static let zoomSteps = [50, 60, 67, 75, 80, 85, 90, 100, 110, 125, 150, 175]
 

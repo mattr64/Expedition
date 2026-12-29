@@ -55,6 +55,40 @@ final class BrowserModel {
     /// Whether the active tab is in the left pane.
     var activeOnLeft = true
 
+    /// How much of the screen the left page gets. iPad only: the Duo splits at its fold.
+    var splitFraction: CGFloat = UserDefaults.standard.object(forKey: SettingsKey.splitFraction) as? Double ?? 0.5 {
+        didSet { UserDefaults.standard.set(Double(splitFraction), forKey: SettingsKey.splitFraction) }
+    }
+
+    /// Keeps both pages wide enough to use.
+    static func clampedSplit(_ fraction: CGFloat, width: CGFloat) -> CGFloat {
+        let least = min(0.5, 290 / max(1, width))
+        return min(1 - least, max(least, fraction))
+    }
+
+    /// Wide enough for a row of tabs: any iPad held either way, or an open Duo on its side.
+    var fitsTabStrip: Bool { screenMode == .unfolded && screenSize.width >= 740 }
+
+    /// A link being dragged out of a page, and the tab it came from.
+    struct DraggedLink { let url: URL; let tab: BrowserTab }
+    var draggedLink: DraggedLink?
+
+    /// An address is being typed.
+    var editingAddress = false
+    /// A picture of the page being drawn on.
+    var markup: MarkupPage?
+
+    func markUpPage() {
+        guard let tab = activeTab, tab.url != nil, tab.loadError == nil else { return }
+        Task {
+            guard let image = try? await tab.webView.takeSnapshot(configuration: nil) else {
+                await Presenter.tell("Couldn\u{2019}t take a picture of this page", "Try again once it has finished loading.")
+                return
+            }
+            markup = MarkupPage(image: image, title: tab.title.isEmpty ? tab.displayHost : tab.title)
+        }
+    }
+
     var isSplit: Bool { splitViewEnabled && screenMode == .unfolded }
 
     /// How pages are being shown right now.
@@ -164,6 +198,7 @@ final class BrowserModel {
     @discardableResult
     func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, isPrivate: Bool = false,
                 activate: Bool) -> BrowserTab {
+        draggedLink = nil
         let tab = BrowserTab(browser: self, configuration: configuration, isPrivate: isPrivate)
         tabs.append(tab)
         if activate { activeID = tab.id }
@@ -243,10 +278,31 @@ final class BrowserModel {
     /// Opens a link beside the page it came from, turning on split view if needed.
     func openOnOtherSide(_ url: URL, from tab: BrowserTab) {
         focus(tab)
+        if isSplit, let partner = partnerTab, partner.shownURL == nil, partner.isPrivate == tab.isPrivate {
+            partner.load(url)   // the other side is blank, so use that
+            return
+        }
         let other = newTab(url: url, isPrivate: tab.isPrivate, activate: false)
         other.opener = tab
         partnerID = other.id
         if !splitViewEnabled { splitViewEnabled = true }
+    }
+
+    /// Puts an open tab beside the current one.
+    func showOnOtherSide(_ tab: BrowserTab) {
+        guard tab.id != activeTab?.id else { return }
+        partnerID = tab.id
+        if !splitViewEnabled { splitViewEnabled = true }
+    }
+
+    func closeOthers(than tab: BrowserTab) {
+        activeID = tab.id
+        tabs.filter { $0 !== tab }.forEach { $0.webView.stopLoading() }
+        tabs = [tab]
+        partnerID = nil
+        endPrivateSessionIfDone()
+        if isSplit { ensurePartner() }
+        saveSession()
     }
 
     // MARK: - Address bar suggestions

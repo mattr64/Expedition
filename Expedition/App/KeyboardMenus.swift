@@ -31,6 +31,7 @@ enum KeyboardMenus {
             key("Zoom Out", #selector(AppDelegate.zoomOut), "-"),
             key("Actual Size", #selector(AppDelegate.actualSize), "0"),
             key("Split View", #selector(AppDelegate.toggleSplit), "s", [.command, .shift]),
+            key("Mark Up Page", #selector(AppDelegate.markUpPage), "m", [.command, .shift]),
         ]), atStartOfMenu: .view)
 
         let tabs = UIMenu(title: "Tabs", children: [
@@ -83,7 +84,7 @@ extension AppDelegate {
         case #selector(pageBack): return tab.map { $0.canGoBack || $0.canLeaveError } ?? false
         case #selector(pageForward): return tab?.canGoForward ?? false
         case #selector(reloadPage), #selector(toggleBookmark): return tab?.shownURL != nil
-        case #selector(findOnPage): return tab?.url != nil && tab?.loadError == nil
+        case #selector(findOnPage), #selector(markUpPage): return tab?.url != nil && tab?.loadError == nil
         case #selector(toggleSplit): return browser.screenMode == .unfolded
         case #selector(nextTab), #selector(previousTab): return browser.tabs.count > 1
         default: return super.canPerformAction(action, withSender: sender)
@@ -103,6 +104,7 @@ extension AppDelegate {
         guard let browser else { return }
         if browser.sheet != nil { browser.sheet = nil }
         else if browser.showingTabs { browser.showingTabs = false }
+        else if browser.markup != nil { return }   // its own Cancel button asks about the drawing first
         else if scene?.window?.rootViewController?.presentedViewController == nil, let tab = browser.activeTab { browser.close(tab) }
     }
     @objc func findOnPage() { browser?.activeTab?.findOnPage() }
@@ -111,6 +113,7 @@ extension AppDelegate {
     @objc func zoomOut() { browser?.stepZoom(-1) }
     @objc func actualSize() { browser?.setZoom(100) }
     @objc func toggleSplit() { browser?.splitViewEnabled.toggle() }
+    @objc func markUpPage() { browser?.markUpPage() }
     @objc func showTabs() { Task { await browser?.openTabSwitcher() } }
     @objc func nextTab() { browser?.cycleTab(1) }
     @objc func previousTab() { browser?.cycleTab(-1) }

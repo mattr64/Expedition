@@ -103,6 +103,9 @@ final class BrowserTab: NSObject, Identifiable {
         webView.addGestureRecognizer(tap)
 
         observe()
+        let controller = webView.configuration.userContentController
+        controller.add(LinkDragListener(tab: self), contentWorld: .defaultClient, name: LinkDragListener.name)
+        controller.addUserScript(LinkDragListener.script)
         applyBlocker(for: nil)
         applyZoom()
     }
@@ -280,6 +283,7 @@ final class BrowserTab: NSObject, Identifiable {
         // Future page loads in this tab: re-install the script with the new width.
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
+        controller.addUserScript(LinkDragListener.script)
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // The page that's showing now.
         webView.evaluateJavaScript(script, completionHandler: nil)
@@ -563,5 +567,41 @@ extension BrowserTab: WKUIDelegate {
 
     func webViewDidClose(_ webView: WKWebView) {
         browser?.close(self)
+    }
+}
+
+/// Hears when someone starts dragging a link in a page, so there's somewhere to drop it.
+/// WebKit has no other way of telling us. It runs in a world of its own that pages can't reach.
+final class LinkDragListener: NSObject, WKScriptMessageHandler {
+    static let name = "linkDrag"
+    private weak var tab: BrowserTab?
+
+    init(tab: BrowserTab) { self.tab = tab }
+
+    static let script = WKUserScript(source: """
+        (function() {
+          const say = (url) => webkit.messageHandlers.linkDrag.postMessage(url);
+          let dragging = false;
+          const stop = () => { if (dragging) { dragging = false; say(''); } };
+          window.addEventListener('dragstart', (e) => {
+            if (!e.isTrusted) return;
+            const at = e.target && e.target.nodeType === 3 ? e.target.parentElement : e.target;
+            const link = at && at.closest ? at.closest('a[href]') : null;
+            if (!link || !/^https?:/i.test(link.href)) return;
+            setTimeout(() => { if (!e.defaultPrevented) { dragging = true; say(link.href); } }, 0);
+          }, true);
+          window.addEventListener('dragend', stop, true);
+          window.addEventListener('pointerdown', stop, true);
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let tab, let browser = tab.browser, let text = message.body as? String else { return }
+        if let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+           browser.isVisible(tab), browser.screenMode == .unfolded {
+            withAnimation(.snappy(duration: 0.2)) { browser.draggedLink = .init(url: url, tab: tab) }
+        } else if browser.draggedLink?.tab === tab {
+            withAnimation(.snappy(duration: 0.2)) { browser.draggedLink = nil }
+        }
     }
 }

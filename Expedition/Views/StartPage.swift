@@ -8,16 +8,16 @@ struct StartPage: View {
     @Query(sort: \Bookmark.created, order: .reverse) private var bookmarks: [Bookmark]
     @State private var renaming: HomeDevice?
     @State private var newName = ""
+    /// The pointer, Pencil or finger, for Jimothy to watch.
+    @State private var pointer: CGPoint?
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 24) {
-                    Image("Jimothy")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 96, height: 96)
-                        .accessibilityLabel("Expedition")
+                    LivelyJimothy(size: Device.isPad ? 170 : 120, target: pointer,
+                                  watchingTyping: browser.editingAddress && tab.id == browser.activeTab?.id,
+                                  escapeDistance: geo.size.width / 2 + 170)
                     if tab.isPrivate {
                         VStack(spacing: 6) {
                             Label("Private Tab", systemImage: "eye.slash.fill")
@@ -50,11 +50,18 @@ struct StartPage: View {
                         }
                     }
                 }
-                .padding(.top, Device.isPad ? max(60, geo.size.height * 0.1) : 60)
+                .padding(.top, max(60, geo.size.height * (Device.isPad ? 0.1 : 0.16)))
                 .padding(.bottom, browser.isSplit ? 140 : 100)   // clear of the address bar, which can be two lines in split view
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: Device.isPad ? .top : .center)   // the iPad keyboard would cover the middle
+                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)   // the keyboard and address bar would cover the middle
             }
             .scrollBounceBehavior(.basedOnSize)
+            .coordinateSpace(.named(LivelyJimothy.space))
+            .onContinuousHover(coordinateSpace: .named(LivelyJimothy.space)) { phase in
+                if case .active(let point) = phase { pointer = point } else { pointer = nil }
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(LivelyJimothy.space))
+                .onChanged { pointer = $0.location }
+                .onEnded { _ in pointer = nil })
         }
         .background(Color(.systemBackground).ignoresSafeArea())
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
