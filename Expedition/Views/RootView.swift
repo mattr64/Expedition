@@ -40,11 +40,7 @@ struct RootView: View {
                 .padding(.top, topInset(in: geo))
                 .overlay(alignment: .top) {
                     if showsTabStrip {
-                        TabStrip()
-                            .padding(.leading, windowButtons(in: geo).width + 8)
-                            .padding(.trailing, 8)
-                            .frame(height: topInset(in: geo), alignment: .bottom)
-                            .background(Color(.secondarySystemBackground))
+                        tabStrips(split: split, leading: windowButtons(in: geo).width, height: topInset(in: geo))
                     }
                 }
                 .ignoresSafeArea(.container)
@@ -81,8 +77,7 @@ struct RootView: View {
         .duoNoVerticalBar()
         // Clock & status icons fade out with the pill while reading (optional in Settings).
         .statusBarHidden(statusBarHidden)
-        // With tabs along the top the clock would push them down, so it only comes when asked for.
-        .onAppear { if !showsTabStrip { browser.revealStatusBar(for: 3) } }
+        .onAppear { browser.revealStatusBar(for: 3) }
         .animation(.easeInOut(duration: 0.25), value: browser.chromeVisible)
         .persistentSystemOverlays(.automatic)
         .fullScreenCover(isPresented: $browser.showingTabs) {
@@ -105,6 +100,7 @@ struct RootView: View {
     /// The top-corner clock and icons cover page content, so by default they show for a
     /// few seconds at launch and then live in the address bar instead.
     private var statusBarHidden: Bool {
+        if Device.isPad, showsTabStrip { return false }   // the tabs sit under it
         switch StatusBarMode(rawValue: statusBarMode) ?? .inAddressBar {
         case .inAddressBar: return !browser.statusBarRevealed
         case .whileScrolling: return !browser.chromeVisible
@@ -144,12 +140,27 @@ struct RootView: View {
         }
     }
 
+    /// Split view has a row of tabs above each page.
+    @ViewBuilder
+    private func tabStrips(split: (leftWidth: CGFloat, gap: CGFloat), leading: CGFloat, height: CGFloat) -> some View {
+        if browser.isSplit {
+            HStack(spacing: 0) {
+                TabStrip(side: .left, leading: leading, height: height).frame(width: split.leftWidth)
+                Color.black.frame(width: split.gap, height: height)
+                TabStrip(side: .right, leading: 0, height: height)
+            }
+        } else {
+            TabStrip(side: nil, leading: leading, height: height)
+        }
+    }
+
     /// Room left above the page.
     private func topInset(in geo: GeometryProxy) -> CGFloat {
         let buttons = windowButtons(in: geo).height
         guard showsTabStrip else { return buttons }
-        // Full screen, the tabs also move down for the clock when it's showing.
-        return max(buttons, TabStrip.height) + (buttons > 0 ? 0 : geo.safeAreaInsets.top)
+        // iPadOS keeps the very top edge for moving windows, even in full screen, and would take a tab's
+        // drag for that. So the tabs sit just below it: under the window's buttons, or under the clock.
+        return TabStrip.height + (buttons > 0 ? 26 : geo.safeAreaInsets.top)
     }
 
     /// Size of the corner holding an iPad window's buttons, or zero when there aren't any.

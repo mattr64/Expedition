@@ -62,10 +62,10 @@ final class ExpeditionUITests: XCTestCase {
         shot("settings-2")
         app.buttons["Done"].tap()
         app.buttons["Tabs"].tap()
-        XCTAssertTrue(app.buttons["New Tab"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New Tab, Left"].firstMatch.waitForExistence(timeout: 5))
         shot("tabs")
         // The row of tabs behind has one too.
-        app.buttons.matching(identifier: "New Tab").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New Tab, Left'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         shot("start-page")
@@ -102,7 +102,7 @@ final class ExpeditionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
         app.typeKey("w", modifierFlags: .command)   // closes Settings, not a tab or the app
         XCTAssertTrue(app.staticTexts["Settings"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(tabs.value as? String, "2 open")
+        XCTAssertEqual(tabs.value as? String, "1 left, 1 right")
     }
 
     private func tabNamed(_ text: String) -> XCUIElement {
@@ -137,7 +137,7 @@ final class ExpeditionUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 6)
         shot("dropped")
         XCTAssertEqual(app.buttons["Split View"].value as? String, "On")
-        XCTAssertEqual(app.buttons["Tabs"].value as? String, "2 open")
+        XCTAssertEqual(app.buttons["Tabs"].value as? String, "1 left, 1 right")
         XCTAssertFalse(app.descendants(matching: .any)["Open link on the other side"].exists)
     }
 
@@ -153,7 +153,7 @@ final class ExpeditionUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("link-menu-closed")
         XCTAssertFalse(app.descendants(matching: .any)["Open link on the other side"].exists)
-        XCTAssertEqual(app.buttons["Tabs"].value as? String, "2 open")
+        XCTAssertEqual(app.buttons["Tabs"].value as? String, "1 left, 1 right")
     }
 
     func testMarkup() {
@@ -207,5 +207,47 @@ final class ExpeditionUITests: XCTestCase {
         jimothy.tap()
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertEqual(jimothy.value as? String, "Awake")
+    }
+
+    /// Tabs belong to a side, can be dragged across, and stay put when split view is closed and reopened.
+    func testSides() {
+        launch(split: true, pages: ["https://example.com", "https://www.iana.org/domains/reserved", "https://en.wikipedia.org/wiki/Raccoon"])
+        let count = app.buttons["Tabs"]
+        XCTAssertEqual(count.value as? String, "2 left, 1 right")
+        shot("sides-start")
+        let example = tabNamed("Example"), raccoon = tabNamed("Raccoon")
+        XCTAssertTrue(raccoon.waitForExistence(timeout: 20))
+        example.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            .press(forDuration: 1, thenDragTo: raccoon.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.7)
+        Thread.sleep(forTimeInterval: 2)
+        shot("sides-moved")
+        XCTAssertEqual(count.value as? String, "1 left, 2 right")
+        XCTAssertGreaterThan(example.frame.minX, raccoon.frame.minX)
+        // Collapse, then split again.
+        app.buttons["Split View"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("sides-one-page")
+        XCTAssertEqual(count.value as? String, "1 left, 2 right")
+        app.buttons["Split View"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("sides-again")
+        XCTAssertEqual(count.value as? String, "1 left, 2 right")
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertLessThan(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', tab' AND value == 'Left'")).firstMatch.frame.maxX, middle)
+        XCTAssertGreaterThan(raccoon.frame.minX, middle)
+        XCTAssertGreaterThan(example.frame.minX, middle)
+        count.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("sides-grid")
+        app.buttons["Done"].tap()
+        // And after quitting and reopening.
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.terminate()
+        app.launchArguments = ["-jimothyLaunchAnimation", "NO", "-splitViewWhenUnfolded", "YES"]
+        app.launch()
+        XCTAssertTrue(count.waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(count.value as? String, "1 left, 2 right")
     }
 }

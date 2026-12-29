@@ -9,6 +9,7 @@ struct BottomPill: View {
     @FocusState private var fieldFocused: Bool
     @AppStorage(SettingsKey.desktopSwitchInPill) private var desktopSwitchInPill = false
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
+    @AppStorage(SettingsKey.tabStrip) private var tabStrip = AppSettings.tabStripDefault
     @State private var text = ""
     @State private var suggestions: [Suggestion] = []
     @Environment(\.verticalSizeClass) private var heightClass
@@ -95,7 +96,8 @@ struct BottomPill: View {
         if desktopSwitchInPill, let tab, tab.url != nil {
             desktopSwitch(tab)
         }
-        if statusBarMode == StatusBarMode.inAddressBar.rawValue {
+        // On iPad the real clock stays above the row of tabs, so there's no need for another.
+        if statusBarMode == StatusBarMode.inAddressBar.rawValue, !(Device.isPad && tabStrip && browser.fitsTabStrip) {
             PillStatus()
         }
         if browser.screenMode == .unfolded { splitButton }
@@ -212,17 +214,16 @@ struct BottomPill: View {
         Button {
             Task { await browser.openTabSwitcher() }
         } label: {
-            Text("\(browser.tabs.count)")
-                .font(.caption.weight(.bold))
-                .frame(width: 20, height: 20)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(lineWidth: 1.6))
-                .frame(width: 40, height: 44)
+            TabCount()
+                .frame(minWidth: 40, minHeight: 44)
                 .contentShape(Rectangle())
                 .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Tabs")
-        .accessibilityValue("\(browser.tabs.count) open")
+        .accessibilityValue(browser.showsSides
+            ? "\(browser.tabs(on: .left).count) left, \(browser.tabs(on: .right).count) right"
+            : "\(browser.tabs.count) open")
         .contextMenu {
             Button { browser.newTab(activate: true) } label: { Label("New Tab", systemImage: "plus") }
             Button { browser.newTab(isPrivate: true, activate: true) } label: { Label("New Private Tab", systemImage: "eye.slash") }

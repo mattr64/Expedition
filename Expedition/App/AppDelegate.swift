@@ -83,6 +83,4 @@ final class DuoHostingController: UIHostingController<AnyView> {
 
     @available(iOS 27.1, *)
     override var childForPreferredVerticalBarBehavior: UIViewController? { nil }
-
-    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
 }

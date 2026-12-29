@@ -8,20 +8,31 @@ struct TabSwitcher: View {
         ZStack(alignment: .bottom) {
             Color(.systemGroupedBackground).ignoresSafeArea()
 
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 14)], spacing: 14) {
-                    ForEach(browser.tabs) { tab in
-                        TabCard(tab: tab, isActive: tab.id == browser.activeTab?.id) {
-                            browser.select(tab)
-                            dismiss()
-                        } onClose: {
-                            withAnimation { browser.close(tab) }
+            if browser.showsSides {
+                // The same halves as split view, even while one page is showing.
+                HStack(spacing: 0) {
+                    ForEach(Side.allCases, id: \.self) { side in
+                        VStack(spacing: 0) {
+                            HStack(spacing: 8) {
+                                Capsule().fill(side.color).frame(width: 18, height: 4)
+                                Text(side.name).font(.headline)
+                                Spacer()
+                                Button { browser.newTab(side: side, activate: true); dismiss() } label: {
+                                    Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("New Tab, \(side.name)")
+                            }
+                            .padding(.leading, 18)
+                            .padding(.trailing, 6)
+                            .padding(.top, 12)
+                            grid(browser.tabs(on: side))
                         }
+                        .modifier(SideDrop(side: side))
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 100)
+            } else {
+                grid(browser.tabs)
             }
 
             HStack(spacing: 4) {
@@ -60,6 +71,39 @@ struct TabSwitcher: View {
             .padding(.bottom, 4)
         }
     }
+
+    private func grid(_ tabs: [BrowserTab]) -> some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 14)], spacing: 14) {
+                ForEach(tabs) { tab in
+                    TabCard(tab: tab, isActive: tab.id == browser.activeTab?.id) {
+                        browser.select(tab)
+                        dismiss()
+                    } onClose: {
+                        withAnimation { browser.close(tab) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 100)
+        }
+    }
+}
+
+/// Half of the tab grid. Tabs dropped here join this side.
+private struct SideDrop: ViewModifier {
+    @Environment(BrowserModel.self) private var browser
+    let side: Side
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(side.color.opacity(over ? 0.2 : 0.06).ignoresSafeArea())
+            .animation(.easeOut(duration: 0.15), value: over)
+            .onDrop(of: [.expeditionTab, .url], delegate: TabDrop(browser: browser, side: side, over: $over))
+    }
 }
 
 private struct TabCard: View {
@@ -97,7 +141,7 @@ private struct TabCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(isActive ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: isActive ? 3 : 1)
+                        .stroke(isActive ? (browser.showsSides ? tab.side.color : Color.accentColor) : Color.primary.opacity(0.1), lineWidth: isActive ? 3 : 1)
                 )
 
                 Button(action: onClose) {
@@ -119,6 +163,8 @@ private struct TabCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
+        .onDrag { browser.dragItem(for: tab) }
+        .contextMenu { TabMoves(tab: tab) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.isPrivate ? "\(name), private" : name)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)

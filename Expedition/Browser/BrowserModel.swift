@@ -8,7 +8,59 @@ import Observation
 @Observable
 final class BrowserModel {
     var tabs: [BrowserTab] = []
-    var activeID: UUID?
+
+    // MARK: Sides
+    // Every tab belongs to the left or right half, whether or not both are showing, so split view
+    // comes back the way it was left.
+
+    /// The tab each side is showing, or will show when it's next on screen.
+    var shown: [Side: UUID] = [:]
+    /// The side the address bar works on.
+    var activeSide: Side = .left
+    /// False until split view has been used, so its first use can put an open tab on the empty side.
+    @ObservationIgnored private var sidesKnown = false
+
+    var activeID: UUID? {
+        get { shown[activeSide] }
+        set {
+            guard let tab = tabs.first(where: { $0.id == newValue }) else { return }
+            activeSide = tab.side
+            shown[tab.side] = tab.id
+        }
+    }
+
+    func tabs(on side: Side) -> [BrowserTab] { tabs.filter { $0.side == side } }
+
+    /// Left tabs, then right ones.
+    var orderedTabs: [BrowserTab] { tabs(on: .left) + tabs(on: .right) }
+
+    /// Whether left and right mean anything at the moment. Not on a folded phone or in a small window.
+    var showsSides: Bool { screenMode == .unfolded && (isSplit || !tabs(on: .right).isEmpty && !tabs(on: .left).isEmpty) }
+
+    /// The tab to show on a side when this one leaves it: the next along, or else the one before.
+    private func neighbour(of tab: BrowserTab) -> BrowserTab? {
+        let row = tabs(on: tab.side)
+        guard let index = row.firstIndex(where: { $0 === tab }) else { return nil }
+        return index + 1 < row.count ? row[index + 1] : index > 0 ? row[index - 1] : nil
+    }
+
+    /// Moves a tab along its row, or over to the other side, where it's shown.
+    func move(_ tab: BrowserTab, to side: Side, before target: BrowserTab? = nil) {
+        guard tab !== target else { return }
+        let from = tab.side, wasActive = tab === activeTab
+        if from != side {
+            if shown[from] == tab.id { shown[from] = neighbour(of: tab)?.id }
+            tab.side = side
+        }
+        tabs.removeAll { $0 === tab }
+        let index = target.flatMap { t in tabs.firstIndex { $0 === t } }
+            ?? tabs.lastIndex { $0.side == side }.map { $0 + 1 } ?? tabs.count
+        tabs.insert(tab, at: index)
+        if from != side { shown[side] = tab.id }
+        if from != side, isSplit || wasActive { activeSide = side }
+        ensurePartner()
+        saveSession()
+    }
     var chromeVisible = true
     var showingTabs = false
     var sheet: Sheet?
@@ -44,16 +96,15 @@ final class BrowserModel {
     var splitViewEnabled = UserDefaults.standard.bool(forKey: SettingsKey.splitView) {
         didSet {
             UserDefaults.standard.set(splitViewEnabled, forKey: SettingsKey.splitView)
-            if isSplit { ensurePartner() }
+            ensurePartner()
             tabs.forEach { $0.applyZoom() }
             activeTab?.reloadIfDesktopModeChanged()
             partnerTab?.reloadIfDesktopModeChanged()
         }
     }
     /// The tab in the pane that isn't active.
-    var partnerID: UUID?
-    /// Whether the active tab is in the left pane.
-    var activeOnLeft = true
+    var partnerID: UUID? { shown[activeSide.other] }
+    var activeOnLeft: Bool { activeSide == .left }
 
     /// How much of the screen the left page gets. iPad only: the Duo splits at its fold.
     var splitFraction: CGFloat = UserDefaults.standard.object(forKey: SettingsKey.splitFraction) as? Double ?? 0.5 {
@@ -62,7 +113,7 @@ final class BrowserModel {
 
     /// Keeps both pages wide enough to use.
     static func clampedSplit(_ fraction: CGFloat, width: CGFloat) -> CGFloat {
-        let least = min(0.5, 290 / max(1, width))
+        let least = min(0.5, 330 / max(1, width))
         return min(1 - least, max(least, fraction))
     }
 
@@ -72,6 +123,8 @@ final class BrowserModel {
     /// A link being dragged out of a page, and the tab it came from.
     struct DraggedLink { let url: URL; let tab: BrowserTab }
     var draggedLink: DraggedLink?
+    /// The tab being dragged. Only believed if the thing dropped says it's a tab.
+    @ObservationIgnored weak var draggedTab: BrowserTab?
 
     /// An address is being typed.
     var editingAddress = false
@@ -104,8 +157,7 @@ final class BrowserModel {
     }
 
     var partnerTab: BrowserTab? {
-        guard let partnerID, partnerID != activeID else { return nil }
-        return tabs.first { $0.id == partnerID }
+        tabs.first { $0.id == partnerID && $0.side != activeSide }
     }
 
     /// (left, right) tabs while split.
@@ -113,34 +165,38 @@ final class BrowserModel {
         activeOnLeft ? (activeTab, partnerTab) : (partnerTab, activeTab)
     }
 
-    /// Makes sure the second pane has a tab: the most recent other tab, or a new blank one.
+    /// Makes sure both sides have something to show. An empty side gets a blank tab. The very first
+    /// time, it gets the most recent other tab instead.
     func ensurePartner() {
-        guard isSplit, partnerTab == nil else { return }
-        if let other = tabs.last(where: { $0.id != activeID }) {
-            partnerID = other.id
-        } else {
-            let tab = BrowserTab(browser: self, configuration: nil)
-            tabs.append(tab)
-            partnerID = tab.id
+        guard isSplit else { return }
+        for side in Side.allCases where !tabs.contains(where: { $0.id == shown[side] && $0.side == side }) {
+            if let tab = tabs(on: side).last {
+                shown[side] = tab.id
+            } else if !sidesKnown, let tab = tabs.last(where: { $0.id != shown[side.other] }) {
+                tab.side = side
+                shown[side] = tab.id
+            } else {
+                let tab = BrowserTab(browser: self, configuration: nil)
+                tab.side = side
+                tabs.append(tab)
+                shown[side] = tab.id
+            }
         }
+        sidesKnown = true
     }
 
     /// Makes a pane's tab the active one (where the pill's controls act).
     func focus(_ tab: BrowserTab) {
-        guard tab.id != activeID else { return }
-        if isSplit, tab.id == partnerID {
-            partnerID = activeID
-            activeID = tab.id
-            activeOnLeft.toggle()
-            chromeVisible = true
-        }
+        guard isSplit, tab.id == partnerID else { return }
+        activeSide = tab.side
+        chromeVisible = true
     }
 
     /// Folded portrait, folded landscape or unfolded. Each has its own desktop-site default.
     var screenMode: ScreenMode = .foldedPortrait {
         didSet {
             guard oldValue != screenMode else { return }
-            if isSplit { ensurePartner() }
+            ensurePartner()
             tabs.forEach { $0.applyZoom() }
         }
     }
@@ -197,9 +253,10 @@ final class BrowserModel {
 
     @discardableResult
     func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, isPrivate: Bool = false,
-                activate: Bool) -> BrowserTab {
+                side: Side? = nil, activate: Bool) -> BrowserTab {
         draggedLink = nil
         let tab = BrowserTab(browser: self, configuration: configuration, isPrivate: isPrivate)
+        tab.side = side ?? activeSide
         tabs.append(tab)
         if activate { activeID = tab.id }
         if let url { tab.load(url) }
@@ -209,31 +266,36 @@ final class BrowserModel {
     }
 
     func select(_ tab: BrowserTab) {
-        if isSplit, tab.id == partnerID { focus(tab); return }
-        activeID = tab.id
+        activeID = tab.id   // appears on its own side
         chromeVisible = true
         tab.reloadIfDesktopModeChanged()
     }
 
     func close(_ tab: BrowserTab) {
-        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        let side = tab.side, wasActive = tab === activeTab, wasBlank = tab.shownURL == nil
+        let opener = tabs.first { $0 === tab.opener }
+        let next = opener?.side == side ? opener : neighbour(of: tab)
         tab.webView.stopLoading()
-        tabs.remove(at: index)
+        tabs.removeAll { $0 === tab }
         endPrivateSessionIfDone()
+        if shown[side] == tab.id { shown[side] = next?.id }
         if tabs.isEmpty {
-            newTab(activate: true)
-        } else if activeID == tab.id {
-            if isSplit, let partner = partnerTab {
-                activeID = partner.id
-                partnerID = nil
-            } else if let opener = tab.opener, tabs.contains(where: { $0 === opener }) {
-                activeID = opener.id
-            } else {
-                activeID = tabs[min(index, tabs.count - 1)].id
+            newTab(side: side, activate: true)
+        } else if isSplit {
+            // Closing a side's last blank tab means that side isn't wanted any more.
+            if wasBlank, tabs(on: side).isEmpty {
+                activeSide = side.other
+                splitViewEnabled = false
+            }
+        } else if wasActive {
+            if let opener { activeID = opener.id }
+            else if shown[side] == nil {
+                activeSide = side.other
+                if activeTab?.side != activeSide || shown[activeSide] == nil { shown[activeSide] = tabs(on: activeSide).last?.id }
             }
         }
-        if partnerID == tab.id { partnerID = nil }
-        if isSplit { ensurePartner() }
+        ensurePartner()
         saveSession()
     }
 
@@ -241,20 +303,25 @@ final class BrowserModel {
         tabs.forEach { $0.webView.stopLoading() }
         tabs.removeAll()
         endPrivateSessionIfDone()
-        partnerID = nil
+        shown = [:]
+        activeSide = .left
         newTab(activate: true)
-        if isSplit { ensurePartner() }
+        ensurePartner()
         saveSession()
     }
 
+    /// The tabs keyboard shortcuts count through: just the active side's in split view.
+    var tabsInReach: [BrowserTab] { isSplit ? tabs(on: activeSide) : orderedTabs }
+
     /// Moves to the next (or previous) tab, going round at the ends.
     func cycleTab(_ step: Int) {
-        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === activeTab }) else { return }
-        select(tabs[(index + step + tabs.count) % tabs.count])
+        let row = tabsInReach
+        guard row.count > 1, let index = row.firstIndex(where: { $0 === activeTab }) else { return }
+        select(row[(index + step + row.count) % row.count])
     }
 
     func openTabSwitcher() async {
-        await activeTab?.takeSnapshot()
+        for tab in visibleTabs { await tab.takeSnapshot() }
         showingTabs = true
     }
 
@@ -272,36 +339,32 @@ final class BrowserModel {
     /// Opens a link from a page in a tab of its own, which goes back to that page when closed.
     func openLink(_ url: URL, from tab: BrowserTab, isPrivate: Bool) {
         focus(tab)
-        newTab(url: url, isPrivate: isPrivate, activate: true).opener = tab
+        newTab(url: url, isPrivate: isPrivate, side: tab.side, activate: true).opener = tab
     }
 
     /// Opens a link beside the page it came from, turning on split view if needed.
     func openOnOtherSide(_ url: URL, from tab: BrowserTab) {
         focus(tab)
-        if isSplit, let partner = partnerTab, partner.shownURL == nil, partner.isPrivate == tab.isPrivate {
-            partner.load(url)   // the other side is blank, so use that
-            return
+        let side = tab.side.other
+        // If that side is blank, use its blank tab.
+        if let there = tabs.first(where: { $0.id == shown[side] }), there.shownURL == nil, there.isPrivate == tab.isPrivate {
+            there.load(url)
+        } else {
+            let other = newTab(url: url, isPrivate: tab.isPrivate, side: side, activate: false)
+            other.opener = tab
+            shown[side] = other.id
         }
-        let other = newTab(url: url, isPrivate: tab.isPrivate, activate: false)
-        other.opener = tab
-        partnerID = other.id
         if !splitViewEnabled { splitViewEnabled = true }
     }
 
-    /// Puts an open tab beside the current one.
-    func showOnOtherSide(_ tab: BrowserTab) {
-        guard tab.id != activeTab?.id else { return }
-        partnerID = tab.id
-        if !splitViewEnabled { splitViewEnabled = true }
-    }
-
+    /// Closes the rest of a tab's row: its own side's in split view, otherwise all of them.
     func closeOthers(than tab: BrowserTab) {
+        let going = tabs.filter { $0 !== tab && (!isSplit || $0.side == tab.side) }
+        going.forEach { $0.webView.stopLoading() }
+        tabs.removeAll { t in going.contains { $0 === t } }
         activeID = tab.id
-        tabs.filter { $0 !== tab }.forEach { $0.webView.stopLoading() }
-        tabs = [tab]
-        partnerID = nil
         endPrivateSessionIfDone()
-        if isSplit { ensurePartner() }
+        ensurePartner()
         saveSession()
     }
 
@@ -504,25 +567,35 @@ final class BrowserModel {
         // Blank and private tabs aren't saved, so count positions among the ones that are.
         let saved = tabs.filter { $0.shownURL != nil && !$0.isPrivate }
         let active = saved.firstIndex { $0.id == activeID } ?? max(0, saved.count - 1)
-        UserDefaults.standard.set(["urls": saved.compactMap { $0.shownURL?.absoluteString },
-                                   "titles": saved.map(\.title),
-                                   "active": active], forKey: SettingsKey.session)
+        var session: [String: Any] = ["urls": saved.compactMap { $0.shownURL?.absoluteString },
+                                      "titles": saved.map(\.title),
+                                      "active": active]
+        if sidesKnown {
+            session["sides"] = saved.map(\.side.rawValue)
+            session["other"] = saved.firstIndex { $0.id == partnerID }
+        }
+        UserDefaults.standard.set(session, forKey: SettingsKey.session)
     }
 
     private func restoreSession() {
         guard let saved = UserDefaults.standard.dictionary(forKey: SettingsKey.session),
               let urls = saved["urls"] as? [String], !urls.isEmpty else { return }
         let titles = saved["titles"] as? [String] ?? []
+        let sides = saved["sides"] as? [Int]
+        sidesKnown = sides != nil
         for (index, s) in urls.enumerated() {
             guard let url = URL(string: s) else { continue }
             // Only the tab on screen loads now. The rest load when they're opened.
             let tab = BrowserTab(browser: self)
             tab.pendingURL = url
             if titles.indices.contains(index) { tab.title = titles[index] }
+            if let sides, sides.indices.contains(index) { tab.side = Side(rawValue: sides[index]) ?? .left }
             tabs.append(tab)
         }
         guard !tabs.isEmpty else { return }
         let active = saved["active"] as? Int ?? 0
+        // The other side's tab first, then the active one, which sets the active side.
+        if let other = saved["other"] as? Int, tabs.indices.contains(other) { activeID = tabs[other].id }
         activeID = tabs[min(max(active, 0), tabs.count - 1)].id
         focusAddressBar = false
     }

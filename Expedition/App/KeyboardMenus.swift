@@ -40,6 +40,7 @@ enum KeyboardMenus {
                 key("Next Tab", #selector(AppDelegate.nextTab), "\t", .control),
                 key("Previous Tab", #selector(AppDelegate.previousTab), "\t", [.control, .shift]),
             ]),
+            group([key("Go to Other Side", #selector(AppDelegate.otherSide), "\\", [.command, .alternate])]),
             group((1...9).map { number in
                 key(number == 9 ? "Last Tab" : "Tab \(number)", #selector(AppDelegate.goToTab), "\(number)", .command, number)
             }),
@@ -86,7 +87,8 @@ extension AppDelegate {
         case #selector(reloadPage), #selector(toggleBookmark): return tab?.shownURL != nil
         case #selector(findOnPage), #selector(markUpPage): return tab?.url != nil && tab?.loadError == nil
         case #selector(toggleSplit): return browser.screenMode == .unfolded
-        case #selector(nextTab), #selector(previousTab): return browser.tabs.count > 1
+        case #selector(nextTab), #selector(previousTab): return browser.tabsInReach.count > 1
+        case #selector(otherSide): return browser.isSplit
         default: return super.canPerformAction(action, withSender: sender)
         }
     }
@@ -117,10 +119,12 @@ extension AppDelegate {
     @objc func showTabs() { Task { await browser?.openTabSwitcher() } }
     @objc func nextTab() { browser?.cycleTab(1) }
     @objc func previousTab() { browser?.cycleTab(-1) }
+    @objc func otherSide() { if let tab = browser?.partnerTab { browser?.focus(tab) } }
     @objc func goToTab(_ command: UIKeyCommand) {
         guard let browser, let number = command.propertyList as? Int else { return }
-        if number == 9, let last = browser.tabs.last { browser.select(last) }
-        else if browser.tabs.indices.contains(number - 1) { browser.select(browser.tabs[number - 1]) }
+        let row = browser.tabsInReach
+        if number == 9, let last = row.last { browser.select(last) }
+        else if row.indices.contains(number - 1) { browser.select(row[number - 1]) }
     }
     @objc func pageBack() { browser?.activeTab?.goBack() }
     @objc func pageForward() { browser?.activeTab?.webView.goForward() }

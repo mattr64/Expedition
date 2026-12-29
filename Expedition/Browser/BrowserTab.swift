@@ -23,6 +23,8 @@ final class BrowserTab: NSObject, Identifiable {
         Task { await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
     }
 
+    /// The half of split view it belongs to. Kept when only one page is showing.
+    var side: Side = .left
     var title: String = ""
     var url: URL?
     var canGoBack = false
@@ -533,7 +535,7 @@ extension BrowserTab: WKUIDelegate {
         guard let browser else { return nil }
         // The new tab arrives sharing this tab's ad blocker and zoom settings. Give it its own.
         configuration.userContentController = WKUserContentController()
-        let tab = browser.newTab(configuration: configuration, isPrivate: isPrivate, activate: true)
+        let tab = browser.newTab(configuration: configuration, isPrivate: isPrivate, side: side, activate: true)
         tab.opener = self
         return tab.webView
     }

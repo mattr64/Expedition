@@ -33,9 +33,10 @@ struct WebViewContainer: UIViewRepresentable {
         required init?(coder: NSCoder) { fatalError() }
 
         func show(_ webView: WKWebView?) {
-            guard current !== webView else { return }
+            guard current !== webView || (webView != nil && webView?.superview !== self) else { return }
             lastWidth = 0
-            current?.removeFromSuperview()
+            // A tab that has moved to the other side is already in its new place, so leave it there.
+            if current?.superview === self { current?.removeFromSuperview() }
             current = webView
             guard let webView else { return }
             webView.removeFromSuperview()
