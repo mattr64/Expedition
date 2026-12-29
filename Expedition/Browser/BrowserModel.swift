@@ -108,8 +108,6 @@ final class BrowserModel {
             guard oldValue != screenMode else { return }
             if isSplit { ensurePartner() }
             tabs.forEach { $0.applyZoom() }
-            activeTab?.reloadIfDesktopModeChanged()
-            partnerTab?.reloadIfDesktopModeChanged()
         }
     }
 
@@ -118,16 +116,23 @@ final class BrowserModel {
 
     func updateScreenMode(for size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
+        let firstTime = screenSize == .zero
         if screenSize != size {
             screenSize = size
             tabs.forEach { $0.applyZoom() }
         }
-        // The large inner screen is the only one whose shorter side is this big.
-        if min(size.width, size.height) >= 600 {
+        if Device.isPad {
+            // Only the width matters: a wide, short window still has room for two pages.
+            screenMode = size.width >= 600 ? .unfolded : .foldedPortrait
+        } else if min(size.width, size.height) >= 600 {
+            // The Duo's inner screen is the only iPhone screen whose shorter side is this big.
             screenMode = .unfolded
         } else {
             screenMode = size.width > size.height ? .foldedLandscape : .foldedPortrait
         }
+        // Dragging an iPad window's edge mustn't reload the page and lose what's been typed in it.
+        // The next page opened there gets the right version anyway.
+        if firstTime || !Device.isPad { visibleTabs.forEach { $0.reloadIfDesktopModeChanged() } }
     }
 
     enum Sheet: String, Identifiable {
@@ -205,6 +210,12 @@ final class BrowserModel {
         newTab(activate: true)
         if isSplit { ensurePartner() }
         saveSession()
+    }
+
+    /// Moves to the next (or previous) tab, going round at the ends.
+    func cycleTab(_ step: Int) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === activeTab }) else { return }
+        select(tabs[(index + step + tabs.count) % tabs.count])
     }
 
     func openTabSwitcher() async {

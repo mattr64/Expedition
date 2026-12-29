@@ -50,9 +50,9 @@ struct StartPage: View {
                         }
                     }
                 }
-                .padding(.top, 60)
+                .padding(.top, Device.isPad ? max(60, geo.size.height * 0.1) : 60)
                 .padding(.bottom, browser.isSplit ? 140 : 100)   // clear of the address bar, which can be two lines in split view
-                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: Device.isPad ? .top : .center)   // the iPad keyboard would cover the middle
             }
             .scrollBounceBehavior(.basedOnSize)
         }

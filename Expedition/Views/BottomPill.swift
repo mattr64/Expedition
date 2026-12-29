@@ -176,6 +176,7 @@ struct BottomPill: View {
                 .foregroundStyle(desktop ? Color.accentColor : Color.primary)
                 .frame(width: 38, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
@@ -187,7 +188,7 @@ struct BottomPill: View {
         }
     }
 
-    /// One-tap split view, only there when the phone is unfolded.
+    /// One-tap split view, only there when the phone is unfolded or the iPad window is wide enough.
     private var splitButton: some View {
         let on = browser.splitViewEnabled
         return Button {
@@ -198,6 +199,7 @@ struct BottomPill: View {
                 .foregroundStyle(on ? Color.accentColor : Color.primary)
                 .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
@@ -215,6 +217,7 @@ struct BottomPill: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(lineWidth: 1.6))
                 .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Tabs")
@@ -297,6 +300,7 @@ struct BottomPill: View {
                 .font(.body.weight(.semibold))
                 .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
@@ -308,6 +312,7 @@ struct BottomPill: View {
                 .font(.body.weight(.semibold))
                 .frame(width: 38, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

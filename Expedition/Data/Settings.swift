@@ -1,4 +1,10 @@
-import Foundation
+import UIKit
+
+/// iPad behaves like an iPhone Duo that's always unfolded, except that its window can be made small.
+@MainActor
+enum Device {
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+}
 
 enum SearchEngine: String, CaseIterable, Identifiable {
     case duckDuckGo, google, bing, brave, ecosia
@@ -43,6 +49,7 @@ enum StatusBarMode: String, CaseIterable, Identifiable {
 }
 
 /// How the phone is being held. Each one has its own desktop-site default.
+/// On iPad, a narrow window counts as folded portrait and anything wider as unfolded.
 enum ScreenMode: String {
     case foldedPortrait, foldedLandscape, unfolded
 }
@@ -53,9 +60,9 @@ enum PageLayout: String, CaseIterable {
 
     enum Group: CaseIterable {
         case folded, onePage, split
-        var name: String {
+        @MainActor var name: String {
             switch self {
-            case .folded: "Folded"
+            case .folded: Device.isPad ? "Small Window" : "Folded"
             case .onePage: "One Page"
             case .split: "Split View"
             }
@@ -83,6 +90,8 @@ enum SettingsKey {
     static let desktopUnfolded = "desktopUnfolded"
     static let desktopFoldedLandscape = "desktopFoldedLandscape"
     static let desktopFoldedPortrait = "desktopFoldedPortrait"
+    /// iPad only. On iPhone, split view follows the folded-portrait setting.
+    static let desktopSplit = "desktopSplit"
     static let desktopSwitchInPill = "desktopSwitchInPill"
     /// Before 1.1 there was one zoom for everything unfolded. Still the starting point for the four that replaced it.
     static let zoomUnfolded = "zoomUnfolded"
@@ -119,6 +128,11 @@ enum AppSettings {
         case .foldedLandscape: return d.object(forKey: SettingsKey.desktopFoldedLandscape) as? Bool ?? false
         case .foldedPortrait: return d.object(forKey: SettingsKey.desktopFoldedPortrait) as? Bool ?? false
         }
+    }
+    /// The same for split view. Off to begin with: many desktop sites are wider than half an iPad and get cut off.
+    @MainActor static var wantsDesktopInSplit: Bool {
+        guard Device.isPad else { return wantsDesktop(in: .foldedPortrait) }
+        return UserDefaults.standard.object(forKey: SettingsKey.desktopSplit) as? Bool ?? false
     }
     /// Page zoom steps offered in Settings and the ••• menu (percent).
     static let zoomSteps = [50, 60, 67, 75, 80, 85, 90, 100, 110, 125, 150, 175]

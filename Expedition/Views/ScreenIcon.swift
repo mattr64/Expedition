@@ -1,12 +1,20 @@
 import SwiftUI
 
 /// A small drawing of the phone: folded, unfolded with one page, or unfolded in split view.
-/// The dashed line is the fold. Filled areas are pages.
+/// The dashed line is the fold. Filled areas are pages. On iPad there's no fold, and "folded" is a small window.
 struct ScreenIcon: View {
     let layout: PageLayout
 
     var body: some View {
-        Canvas { context, size in
+        let isPad = Device.isPad
+        return Canvas { context, size in
+            if isPad, layout.group == .folded {
+                let screen = CGRect(x: (size.width - 28) / 2, y: (size.height - 20) / 2, width: 28, height: 20)
+                context.stroke(Path(roundedRect: screen, cornerRadius: 4), with: .style(.foreground), lineWidth: 1.5)
+                context.fill(Path(roundedRect: CGRect(x: screen.maxX - 12, y: screen.minY + 3, width: 9, height: 14), cornerRadius: 1.5),
+                             with: .style(.foreground.opacity(0.3)))
+                return
+            }
             let small = layout.group == .folded
             let short: CGFloat = small ? 14 : 20, long: CGFloat = small ? 20 : 28
             let w = layout.isLandscape ? long : short, h = layout.isLandscape ? short : long
@@ -32,7 +40,7 @@ struct ScreenIcon: View {
                 context.stroke(divider, with: ink, lineWidth: 1.5)
             } else {
                 context.fill(Path(roundedRect: inside, cornerRadius: 1), with: page)
-                if !small {
+                if !small, !isPad {
                     var fold = Path()
                     if layout.isLandscape {
                         fold.move(to: CGPoint(x: body.midX, y: body.minY))
@@ -92,10 +100,15 @@ struct ZoomRow: View {
         HStack(spacing: 4) {
             Text(group.name).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            ForEach(PageLayout.allCases.filter { $0.group == group }, id: \.self) { layout in
+            ForEach(layouts, id: \.self) { layout in
                 cell(layout)
             }
         }
+    }
+
+    /// A small iPad window has one zoom, whatever its shape.
+    private var layouts: [PageLayout] {
+        PageLayout.allCases.filter { $0.group == group && !(Device.isPad && $0 == .foldedLandscape) }
     }
 
     private func cell(_ layout: PageLayout) -> some View {
@@ -117,7 +130,7 @@ struct ZoomRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(group.name), \(layout.isLandscape ? "landscape" : "portrait")")
+        .accessibilityLabel(layouts.count == 1 ? group.name : "\(group.name), \(layout.isLandscape ? "landscape" : "portrait")")
         .accessibilityValue("\(percent)%")
     }
 }

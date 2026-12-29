@@ -28,6 +28,8 @@ struct RootView: View {
                         PaneView(tab: browser.activeTab)
                     }
                 }
+                // In an iPad window, start below its close and resize buttons so they don't cover the page.
+                .padding(.top, windowButtonsHeight(in: geo))
                 .ignoresSafeArea(.container)
 
                 VStack(spacing: 8) {
@@ -104,6 +106,15 @@ struct RootView: View {
             return (max(120, crease.midX - gap / 2), gap)
         }
         return (width / 2 - 0.5, 1)
+    }
+
+    /// Height of the strip holding an iPad window's buttons, or 0 when there aren't any.
+    private func windowButtonsHeight(in geo: GeometryProxy) -> CGFloat {
+        guard Device.isPad else { return 0 }
+        let corner = geo.containerCornerInsets.topLeading
+        // Wider than the plain rounded corner on the other side means there are buttons in it.
+        guard corner.width > geo.containerCornerInsets.topTrailing.width, corner.width > 40 else { return 0 }
+        return max(0, corner.height - geo.safeAreaInsets.top)   // the same whether or not the clock is showing
     }
 
     /// Where the pill may sit horizontally. If the fold (a "division" reserved region)

@@ -4,6 +4,9 @@ import SwiftData
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+    /// The app's one window, for keyboard shortcuts.
+    weak var scene: SceneDelegate?
+
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         ContentBlocker.shared.prepare()
@@ -17,11 +20,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         config.delegateClass = SceneDelegate.self
         return config
     }
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        if builder.system == .main { KeyboardMenus.build(with: builder) }
+    }
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private var browser: BrowserModel?
+    private(set) var browser: BrowserModel?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
@@ -40,6 +48,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = host
         window.makeKeyAndVisible()
         self.window = window
+        (UIApplication.shared.delegate as? AppDelegate)?.scene = self
 
         if let url = connectionOptions.urlContexts.first?.url { browser.openInNewTab(url) }
     }

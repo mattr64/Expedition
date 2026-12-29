@@ -77,6 +77,9 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             SheetHeader(title: "History", trailing: AnyView(
                 Button("Clear") { confirmClear = true }.padding(.trailing, 12).disabled(history.isEmpty)
+                    .confirmationDialog("Clear all history?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Clear History", role: .destructive) { browser.clearHistory() }
+                    }
             ))
             TextField("Search history", text: $search)
                 .textFieldStyle(.roundedBorder)
@@ -100,9 +103,6 @@ struct HistoryView: View {
                 }
                 .listStyle(.plain)
             }
-        }
-        .confirmationDialog("Clear all history?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear History", role: .destructive) { browser.clearHistory() }
         }
     }
 }
@@ -132,6 +132,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.desktopUnfolded) private var desktopUnfolded = true
     @AppStorage(SettingsKey.desktopFoldedLandscape) private var desktopFoldedLandscape = false
     @AppStorage(SettingsKey.desktopFoldedPortrait) private var desktopFoldedPortrait = false
+    @AppStorage(SettingsKey.desktopSplit) private var desktopSplit = false
     @AppStorage(SettingsKey.desktopSwitchInPill) private var desktopSwitchInPill = false
     @AppStorage(SettingsKey.blockerEnabled) private var blocker = true
     @AppStorage(SettingsKey.statusBarMode) private var statusBarMode = StatusBarMode.inAddressBar.rawValue
@@ -147,10 +148,10 @@ struct SettingsView: View {
                         ForEach(StatusBarMode.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                     .pickerStyle(.menu)
-                    Toggle("Split View When Unfolded", isOn: Binding(get: { browser.splitViewEnabled },
+                    Toggle(Device.isPad ? "Split View" : "Split View When Unfolded", isOn: Binding(get: { browser.splitViewEnabled },
                                                                      set: { browser.splitViewEnabled = $0 }))
                 } header: {
-                    InfoHeader(title: "Display", info: "In Address Bar hides the corner clock after a few seconds and shows the time, battery and connection in the address bar. Tap them to see the full status bar for a moment.\n\nSplit view shows two pages side by side when the phone is unfolded. Tap a page to use the address bar with it.")
+                    InfoHeader(title: "Display", info: "In Address Bar hides the corner clock after a few seconds and shows the time, battery and connection in the address bar. Tap them to see the full status bar for a moment.\n\nSplit view shows two pages side by side \(Device.isPad ? "when the window is wide enough" : "when the phone is unfolded"). Tap a page to use the address bar with it.")
                 }
                 Section("Search") {
                     Picker("Search Engine", selection: $engine) {
@@ -159,17 +160,23 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                 }
                 Section {
-                    desktopToggle("Folded, Portrait", .foldedPortrait, $desktopFoldedPortrait)
-                    desktopToggle("Folded, Landscape", .foldedLandscape, $desktopFoldedLandscape)
-                    desktopToggle("One Page", .onePageLandscape, $desktopUnfolded)
+                    if Device.isPad {
+                        desktopToggle("Small Window", .foldedPortrait, $desktopFoldedPortrait)
+                        desktopToggle("One Page", .onePageLandscape, $desktopUnfolded)
+                        desktopToggle("Split View", .splitLandscape, $desktopSplit)
+                    } else {
+                        desktopToggle("Folded, Portrait", .foldedPortrait, $desktopFoldedPortrait)
+                        desktopToggle("Folded, Landscape", .foldedLandscape, $desktopFoldedLandscape)
+                        desktopToggle("One Page", .onePageLandscape, $desktopUnfolded)
+                    }
                     Toggle("Switch in Address Bar", isOn: $desktopSwitchInPill)
                 } header: {
-                    InfoHeader(title: "Desktop Sites", info: "Choose when to ask websites for their desktop version. Pages change over as you fold, unfold or turn the phone. Split view uses the Folded, Portrait setting, because each page is about that size.\n\nSwitch in Address Bar adds a button for changing just the tab you\u{2019}re on. It\u{2019}s in the ••• menu too.")
+                    InfoHeader(title: "Desktop Sites", info: "Choose when to ask websites for their desktop version. \(Device.isPad ? "If you resize the window, the next page you open uses the new setting." : "Pages change over as you fold, unfold or turn the phone. Split view uses the Folded, Portrait setting, because each page is about that size.")\n\nSwitch in Address Bar adds a button for changing just the tab you\u{2019}re on. It\u{2019}s in the ••• menu too.")
                 }
                 Section {
                     ForEach(PageLayout.Group.allCases, id: \.self) { ZoomRow(group: $0) }
                 } header: {
-                    InfoHeader(title: "Page Zoom", info: "Each way of holding the phone has its own zoom, for portrait and landscape. The blue drawing is how you\u{2019}re holding it now.\n\nBelow 100% fits more of the page on the screen, and above 100% makes everything bigger. You can also change it from the ••• menu.")
+                    InfoHeader(title: "Page Zoom", info: "\(Device.isPad ? "Each layout has its own zoom, for portrait and landscape. The blue drawing is the one you\u{2019}re using now." : "Each way of holding the phone has its own zoom, for portrait and landscape. The blue drawing is how you\u{2019}re holding it now.")\n\nBelow 100% fits more of the page on the screen, and above 100% makes everything bigger. You can also change it from the ••• menu.")
                 }
                 Section {
                     Toggle("Block Ads & Trackers", isOn: $blocker)
@@ -195,7 +202,7 @@ struct SettingsView: View {
             browser.tabs.forEach { $0.applyBlocker(for: $0.url?.host()) }
             browser.visibleTabs.filter { $0.url != nil }.forEach { $0.reload() }
         }
-        .onChange(of: [desktopUnfolded, desktopFoldedLandscape, desktopFoldedPortrait]) { _, _ in
+        .onChange(of: [desktopUnfolded, desktopFoldedLandscape, desktopFoldedPortrait, desktopSplit]) { _, _ in
             browser.visibleTabs.forEach { $0.reloadIfDesktopModeChanged() }
         }
     }

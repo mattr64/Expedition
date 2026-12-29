@@ -244,9 +244,8 @@ final class BrowserTab: NSObject, Identifiable {
 
     var wantsDesktop: Bool {
         if let desktopOverride { return desktopOverride }
-        // In split view each pane is about phone-sized, so it follows the folded-portrait rule.
         guard let browser else { return false }
-        return AppSettings.wantsDesktop(in: browser.isSplit ? .foldedPortrait : browser.screenMode)
+        return browser.isSplit ? AppSettings.wantsDesktopInSplit : AppSettings.wantsDesktop(in: browser.screenMode)
     }
 
     func setDesktop(_ desktop: Bool?) {
@@ -352,7 +351,7 @@ final class BrowserTab: NSObject, Identifiable {
         let y = sv.contentOffset.y
         let delta = y - lastScrollY
         lastScrollY = y
-        guard sv.isTracking || sv.isDecelerating else { return }
+        guard sv.isTracking || sv.isDragging || sv.isDecelerating else { return }
         if y <= 0 {
             browser?.setChromeVisible(true)
         } else if delta > 6 {
