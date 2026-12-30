@@ -56,22 +56,7 @@ struct LinkDropZone: View {
     @State private var over = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .fill(Color.accentColor.opacity(over ? 0.28 : 0.12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: over ? 4 : 2, dash: over ? [] : [9, 7]))
-            }
-            .overlay {
-                Label(browser.isSplit ? "Open on This Side" : "Open in Split View", systemImage: "rectangle.split.2x1")
-                    .font(.headline)
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(.regularMaterial, in: Capsule())
-                    .scaleEffect(over ? 1.08 : 1)
-            }
-            .padding(14)
-            .contentShape(Rectangle())
-            .animation(.snappy(duration: 0.2), value: over)
+        DropZoneLook(text: browser.isSplit ? "Open on This Side" : "Open in Split View", over: over)
             .dropDestination(for: URL.self) { urls, _ in
                 browser.draggedLink = nil
                 browser.openOnOtherSide(urls.first ?? link.url, from: link.tab)
@@ -80,5 +65,31 @@ struct LinkDropZone: View {
             // If the drag ended without telling us, a touch puts these away.
             .onTapGesture { browser.draggedLink = nil }
             .accessibilityLabel("Open link on the other side")
+    }
+}
+
+/// How a place to drop something looks.
+struct DropZoneLook: View {
+    let text: String
+    var color = Color.accentColor
+    let over: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .fill(color.opacity(over ? 0.28 : 0.12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(color, style: StrokeStyle(lineWidth: over ? 4 : 2, dash: over ? [] : [9, 7]))
+            }
+            .overlay {
+                Label(text, systemImage: "rectangle.split.2x1")
+                    .font(.headline)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+                    .scaleEffect(over ? 1.08 : 1)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+            .animation(.snappy(duration: 0.2), value: over)
     }
 }

@@ -18,17 +18,19 @@ struct TabStrip: View {
         HStack(spacing: 2) {
             GeometryReader { geo in
                 let count = CGFloat(max(1, tabs.count))
-                let width = min(260, max(120, (geo.size.width - 4 * (count - 1)) / count))
+                let fair = (geo.size.width - 4 * (count - 1)) / count
+                let width = min(260, max(120, fair))
                 ScrollViewReader { scroller in
                     ScrollView(.horizontal) {
                         HStack(spacing: 4) {
                             ForEach(tabs) { tab in
                                 StripTab(tab: tab, active: tab.id == browser.activeTab?.id,
-                                         beside: browser.isSplit && tab.id == browser.partnerID, width: width)
+                                         beside: browser.isSplit && tab.id == browser.partnerID, width: width, scrolls: fair < 120)
                                     .id(tab.id)
                             }
                         }
                         .frame(height: Self.height)
+                        .overlay(alignment: .leading) { insertionMark }
                     }
                     .scrollIndicators(.hidden)
                     .scrollBounceBehavior(.basedOnSize)
@@ -51,14 +53,25 @@ struct TabStrip: View {
         .padding(.leading, leading + 8)
         .padding(.trailing, 4)
         .frame(height: height, alignment: .bottom)
-        .background((side?.color ?? .clear).opacity(over ? 0.28 : 0.07))
+        .background((side?.color ?? .clear).opacity(over || (side != nil && browser.tabTarget?.side == side) ? 0.28 : 0.07))
         .background(Color(.secondarySystemBackground))
         .animation(.easeOut(duration: 0.15), value: over)
         .contentShape(Rectangle())
-        .onDrop(of: [.expeditionTab, .url],
-                delegate: TabDrop(browser: browser, side: side ?? browser.activeSide, over: $over))
+        .onDrop(of: [.url], delegate: TabDrop(browser: browser, side: side ?? browser.activeSide, over: $over))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { browser.rowFrames[side?.rawValue ?? -1] = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(side.map { "\($0.name) tabs" } ?? "Tabs row")
+    }
+
+    /// A line where a dragged tab would go.
+    @ViewBuilder
+    private var insertionMark: some View {
+        if let target = browser.tabTarget, target.inRow, side == nil || target.side == side,
+           let first = tabs.first, let start = browser.tabFrames[first.id]?.minX {
+            let last = tabs.last { $0.side == target.side } ?? first
+            let x = target.before.flatMap { browser.tabFrames[$0]?.minX } ?? (browser.tabFrames[last.id]?.maxX ?? start) + 4
+            Capsule().fill(target.side.color).frame(width: 3, height: 30).offset(x: x - start - 3.5)
+        }
     }
 }
 
@@ -68,19 +81,17 @@ private struct StripTab: View {
     let active: Bool
     let beside: Bool
     let width: CGFloat
+    let scrolls: Bool
     @State private var over = false
+    @State private var showsMenu = false
 
-    private var name: String {
-        if tab.isPrivate, browser.privateCovered { return "Private Tab" }
-        if !tab.title.isEmpty { return tab.title }
-        return tab.shownURL == nil ? (tab.isPrivate ? "New Private Tab" : "New Tab") : tab.displayHost
-    }
+    private var name: String { tab.rowName(covered: browser.privateCovered) }
+    private var isDragged: Bool { browser.tabDrag?.tab === tab }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         let coloured = browser.showsSides
         HStack(spacing: 0) {
-            // Not a Button: that would keep the hold that picks the tab up.
             HStack(spacing: 5) {
                 if tab.isPrivate { Image(systemName: "eye.slash.fill").font(.caption2).foregroundStyle(.purple) }
                 Text(name).lineLimit(1).font(.footnote.weight(active ? .semibold : .regular))
@@ -89,12 +100,13 @@ private struct StripTab: View {
             .padding(.leading, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { browser.select(tab) }
+            .gesture(touch)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tab.isPrivate ? "\(name), private tab" : "\(name), tab")
             .accessibilityValue(coloured ? tab.side.name : "")
             .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { browser.select(tab) }
+            .accessibilityActions { TabMoves(tab: tab) }
             Button { withAnimation(.snappy(duration: 0.2)) { browser.close(tab) } } label: {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.bold))
@@ -120,11 +132,42 @@ private struct StripTab: View {
         .overlay { if over { shape.stroke(tab.side.color, lineWidth: 2) } }
         .shadow(color: .black.opacity(active ? 0.1 : 0), radius: 2, y: 1)
         .hoverEffect(.highlight)
-        .contentShape(.dragPreview, shape)
-        .onDrag { browser.dragItem(for: tab) }
-        .onDrop(of: [.expeditionTab, .url],
-                delegate: TabDrop(browser: browser, side: tab.side, target: tab, width: width, over: $over))
-        .contextMenu { TabMoves(tab: tab) }
+        .opacity(isDragged && browser.tabDrag?.moving == true ? 0.35 : 1)
+        .scaleEffect(isDragged && browser.tabDrag?.moving == false ? 1.06 : 1)
+        .animation(.snappy(duration: 0.18), value: isDragged)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { browser.tabFrames[tab.id] = $0 }
+        .onDrop(of: [.url], delegate: TabDrop(browser: browser, side: tab.side, target: tab, width: width, over: $over))
+        .confirmationDialog(name, isPresented: $showsMenu) { TabMoves(tab: tab) }
+    }
+}
+
+private extension StripTab {
+    var touch: TabTouch {
+        TabTouch(scrolls: scrolls) {
+            browser.select(tab)
+        } onMenu: {
+            showsMenu = true
+        } onLift: { point in
+            guard let frame = browser.tabFrames[tab.id] else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            browser.tabDrag = TabDrag(tab: tab, size: frame.size,
+                                      grip: CGSize(width: frame.minX - point.x, height: frame.minY - point.y), location: point)
+        } onMove: { point in
+            let before = browser.tabTarget?.side
+            browser.tabDrag?.location = point
+            if browser.tabDrag?.moving == false { withAnimation(.snappy(duration: 0.2)) { browser.tabDrag?.moving = true } }
+            if let before, let now = browser.tabTarget?.side, now != before { UISelectionFeedbackGenerator().selectionChanged() }
+        } onEnd: { dropped in
+            withAnimation(.snappy(duration: 0.25)) { dropped ? browser.dropTab() : (browser.tabDrag = nil) }
+        }
+    }
+}
+
+extension BrowserTab {
+    func rowName(covered: Bool) -> String {
+        if isPrivate, covered { return "Private Tab" }
+        if !title.isEmpty { return title }
+        return shownURL == nil ? (isPrivate ? "New Private Tab" : "New Tab") : displayHost
     }
 }
 

@@ -10,7 +10,7 @@ final class ExpeditionUITests: XCTestCase {
         app = XCUIApplication()
         let urls = pages.map { "\"\($0)\"" }.joined(separator: ",")
         app.launchArguments = ["-savedSession", "{urls=(\(urls));titles=();active=0;}",
-                               "-splitViewWhenUnfolded", split ? "YES" : "NO", "-jimothyLaunchAnimation", "NO"] + extra
+                               "-splitViewWhenUnfolded", split ? "YES" : "NO", "-jimothyLaunchAnimation", "NO", "-splitFraction", "0.5"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 5)
@@ -294,5 +294,60 @@ final class ExpeditionUITests: XCTestCase {
         shot("kb-docked-again")
         // The drop doesn't always take in the iPad mini simulator, so only check the page if it did.
         if keyboard.frame.width > 500 { XCTAssertLessThan(page.frame.height, full - 100) }
+    }
+
+    /// Every way of moving a tab with the rows showing. Runs on an iPad or an unfolded Duo.
+    func testDragTabs() {
+        launch(split: true, pages: ["https://example.com", "https://www.iana.org/domains/reserved", "https://example.org"],
+               extra: ["-tabStrip", "YES"])
+        continueAfterFailure = true
+        let count = app.buttons["Tabs"], window = app.windows.firstMatch
+        func tab(_ side: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH ', tab' AND value == %@", side)).firstMatch
+        }
+        func drag(_ side: String, to end: XCUICoordinate, hold: Double = 0.05) {
+            tab(side).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                .press(forDuration: hold, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        func onTab(_ side: String, _ x: CGFloat) -> XCUICoordinate { tab(side).coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)) }
+        func onPage(_ x: CGFloat) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)) }
+        func check(_ expected: String, _ what: String) {
+            print("DRAG", what, "->", count.value as? String ?? "?")
+            XCTAssertEqual(count.value as? String, expected, what)
+        }
+        check("2 left, 1 right", "start")
+        drag("Left", to: onTab("Right", 0.9)); check("1 left, 2 right", "row to row, no hold")
+        drag("Right", to: onTab("Left", 0.9)); check("2 left, 1 right", "and back")
+        drag("Left", to: onPage(0.75)); check("1 left, 2 right", "onto the page")
+        drag("Right", to: onPage(0.25), hold: 0.4); check("2 left, 1 right", "onto the page, held")
+        drag("Left", to: onTab("Right", 1).withOffset(CGVector(dx: 60, dy: 0)), hold: 1); check("1 left, 2 right", "empty part of the row, long hold")
+        // Dropped on its own page, nothing changes.
+        drag("Right", to: onPage(0.8)); check("1 left, 2 right", "own page")
+        // Reorder.
+        let first = tab("Right").label
+        drag("Right", to: onTab("Right", 1).withOffset(CGVector(dx: 190, dy: 0)))
+        XCTAssertNotEqual(tab("Right").label, first, "The first tab should have moved along")
+        // A tap still chooses, and a long hold opens the menu.
+        let other = tab("Right"); other.tap()
+        XCTAssertTrue(other.isSelected)
+        tab("Left").press(forDuration: 1)
+        let move = app.buttons["Move to Right Side"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 5)); shot("tab-menu")
+        move.tap(); Thread.sleep(forTimeInterval: 1); check("1 left, 3 right", "menu")
+    }
+
+    /// With one page showing, a tab dropped on the right of it opens split view.
+    func testDragTabToSplit() {
+        launch(split: false, pages: ["https://example.com", "https://www.iana.org/domains/reserved"], extra: ["-tabStrip", "YES"])
+        let tab = tabNamed("Example")
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)), withVelocity: .default, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 2)
+        shot("tab-split")
+        XCTAssertEqual(app.buttons["Split View"].value as? String, "On")
+        XCTAssertEqual(app.buttons["Tabs"].value as? String, "1 left, 1 right")
+        XCTAssertGreaterThan(tab.frame.minX, app.windows.firstMatch.frame.midX)
     }
 }

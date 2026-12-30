@@ -70,6 +70,7 @@ struct RootView: View {
             }
             .ignoresSafeArea()
         }
+        .overlay { DraggedTabGhost() }
         .overlay {
             if launchAnimation && showJimothy {
                 JimothyRoll { showJimothy = false }
@@ -140,7 +141,18 @@ struct RootView: View {
     /// Where a dragged link can go: over the page it didn't come from, or the right-hand side of a single page.
     @ViewBuilder
     private func dropZone(split: (leftWidth: CGFloat, gap: CGFloat), width: CGFloat) -> some View {
-        if let link = browser.draggedLink, browser.screenMode == .unfolded {
+        if let drag = browser.tabDrag, drag.moving, browser.isSplit || drag.location.y > (browser.rowFrames[-1]?.maxY ?? 0) + 14 {
+            let target = browser.tabTarget
+            let onLeft = browser.isSplit && drag.tab.side == .right
+            let zone = !browser.isSplit ? width * 0.36 : onLeft ? split.leftWidth : width - split.leftWidth - split.gap
+            let side: Side = onLeft ? .left : .right
+            DropZoneLook(text: browser.isSplit ? "Move to \(side.name) Side" : "Open in Split View",
+                         color: side.color, over: target?.side == side && (browser.isSplit || target?.splits == true))
+                .frame(width: zone)
+                .frame(maxWidth: .infinity, alignment: onLeft ? .leading : .trailing)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        } else if let link = browser.draggedLink, browser.screenMode == .unfolded {
             let onLeft = browser.isSplit && browser.splitTabs.0 !== link.tab
             let zone = !browser.isSplit ? width * 0.36 : onLeft ? split.leftWidth : width - split.leftWidth - split.gap
             LinkDropZone(link: link)

@@ -125,6 +125,11 @@ final class BrowserModel {
     var draggedLink: DraggedLink?
     /// The tab being dragged. Only believed if the thing dropped says it's a tab.
     @ObservationIgnored weak var draggedTab: BrowserTab?
+    /// A tab being dragged in the row of tabs, and where everything in the row is (in the window).
+    var tabDrag: TabDrag?
+    @ObservationIgnored var tabFrames: [UUID: CGRect] = [:]
+    /// Keyed by side, or -1 for the single row.
+    @ObservationIgnored var rowFrames: [Int: CGRect] = [:]
 
     /// How far a docked keyboard reaches above the bottom safe area.
     var dockedKeyboard: CGFloat = 0
