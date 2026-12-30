@@ -53,11 +53,12 @@ struct RootView: View {
                     .frame(width: segment.width)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .offset(x: segment.minX)
-                    .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? 0 : 10)
+                    .padding(.bottom, (geo.safeAreaInsets.bottom > 0 || browser.dockedKeyboard > 0 ? 0 : 10) + keyboardLift(segment: segment, in: geo))
                     .offset(y: browser.chromeVisible ? 0 : 160)
                     .opacity(browser.chromeVisible ? 1 : 0)
             }
         }
+        .padding(.bottom, browser.dockedKeyboard)
         .background {
             // Unfolded = the large inner screen. Measure the whole screen (ignoring the
             // keyboard) and use its shorter side, so rotating the folded phone to
@@ -125,6 +126,15 @@ struct RootView: View {
             return (max(120, crease.midX - gap / 2), gap)
         }
         return (width / 2 - 0.5, 1)
+    }
+
+    /// Lifts the address bar over a floating keyboard, but only while typing in it and only if it's covered.
+    private func keyboardLift(segment: (minX: CGFloat, width: CGFloat), in geo: GeometryProxy) -> CGFloat {
+        guard browser.editingAddress, let keyboard = browser.floatingKeyboard else { return 0 }
+        let area = geo.frame(in: .global), height: CGFloat = 64
+        let bar = CGRect(x: area.minX + segment.minX, y: area.maxY - height, width: segment.width, height: height)
+        guard bar.intersects(keyboard) else { return 0 }
+        return min(max(0, area.maxY - keyboard.minY + 4), max(0, area.height - height - 120))
     }
 
     /// Where a dragged link can go: over the page it didn't come from, or the right-hand side of a single page.

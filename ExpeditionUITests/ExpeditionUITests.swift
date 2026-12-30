@@ -250,4 +250,49 @@ final class ExpeditionUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(count.value as? String, "1 left, 2 right")
     }
+
+    /// A floating keyboard mustn't push the pages up. A docked one should.
+    func testFloatingKeyboard() {
+        launch(split: true)
+        let page = app.webViews.firstMatch
+        let full = page.frame.height
+        app.typeKey("l", modifierFlags: .command)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 1)
+        if keyboard.frame.width < 500 { keyboard.pinch(withScale: 3, velocity: 2); Thread.sleep(forTimeInterval: 2) }   // left floating last time
+        shot("kb-docked")
+        XCTAssertLessThan(page.frame.height, full - 100)
+        keyboard.pinch(withScale: 0.3, velocity: -2)
+        Thread.sleep(forTimeInterval: 2)
+        shot("kb-floating")
+        XCTAssertLessThan(keyboard.frame.width, 500, "The keyboard should be floating by now")
+        XCTAssertEqual(page.frame.height, full, accuracy: 2)
+        XCTAssertFalse(app.textFields.firstMatch.frame.intersects(keyboard.frame))
+        // Move it up by its handle.
+        let handle = keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 12))
+        handle.press(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: 60, dy: -250)))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("kb-floating-up")
+        XCTAssertEqual(page.frame.height, full, accuracy: 2)
+        // As low as iPadOS allows. In a small window that can be on top of the address bar, which should move clear.
+        let window = app.windows.firstMatch
+        func dragKeyboard(to point: CGVector) {
+            keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 22))
+                .press(forDuration: 0.5, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(point), withVelocity: 600, thenHoldForDuration: 1)
+            Thread.sleep(forTimeInterval: 2)
+        }
+        dragKeyboard(to: CGVector(dx: 200, dy: window.frame.height - 25))
+        shot("kb-low")
+        print("KB", keyboard.frame, "BAR", app.textFields.firstMatch.frame, "WINDOW", window.frame)
+        XCTAssertLessThan(keyboard.frame.width, 500)
+        XCTAssertFalse(app.textFields.firstMatch.frame.intersects(keyboard.frame))
+        XCTAssertEqual(page.frame.height, full, accuracy: 2)
+        // Dropped at the bottom of the screen, it docks again.
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
+        dragKeyboard(to: CGVector(dx: screen.midX - window.frame.minX, dy: screen.height - 14 - window.frame.minY))
+        shot("kb-docked-again")
+        // The drop doesn't always take in the iPad mini simulator, so only check the page if it did.
+        if keyboard.frame.width > 500 { XCTAssertLessThan(page.frame.height, full - 100) }
+    }
 }

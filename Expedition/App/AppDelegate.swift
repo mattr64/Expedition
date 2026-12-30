@@ -43,6 +43,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             .environment(browser)
             .modelContainer(container)
         let host = DuoHostingController(rootView: AnyView(root))
+        host.safeAreaRegions = .container   // the keyboard is KeyboardWatcher's job
+        let keyboard = KeyboardWatcher { [weak browser] docked, floating in
+            withAnimation(.smooth(duration: 0.25)) {
+                browser?.dockedKeyboard = docked
+                browser?.floatingKeyboard = floating
+            }
+        }
+        keyboard.frame = host.view.bounds
+        keyboard.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.view.addSubview(keyboard)
 
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = host

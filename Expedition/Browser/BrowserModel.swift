@@ -126,6 +126,11 @@ final class BrowserModel {
     /// The tab being dragged. Only believed if the thing dropped says it's a tab.
     @ObservationIgnored weak var draggedTab: BrowserTab?
 
+    /// How far a docked keyboard reaches above the bottom safe area.
+    var dockedKeyboard: CGFloat = 0
+    /// Where a floating keyboard is. Pages carry on underneath it.
+    var floatingKeyboard: CGRect?
+
     /// An address is being typed.
     var editingAddress = false
     /// A picture of the page being drawn on.

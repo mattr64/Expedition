@@ -50,7 +50,7 @@ struct StartPage: View {
                         }
                     }
                 }
-                .padding(.top, max(60, geo.size.height * (Device.isPad ? 0.1 : 0.16)))
+                .padding(.top, max(60, browser.screenSize.height * (Device.isPad ? 0.1 : 0.16)))
                 .padding(.bottom, browser.isSplit ? 140 : 100)   // clear of the address bar, which can be two lines in split view
                 .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)   // the keyboard and address bar would cover the middle
             }
