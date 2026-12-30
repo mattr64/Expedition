@@ -36,4 +36,6 @@ open Expedition.xcodeproj
 
 ## Licence
 
-The code is [MIT licensed](LICENSE), so you're welcome to reuse it. Jimothy and the app icon are the exception. Please don't use those in your own app.
+The code is [MIT licensed](LICENSE), so you're welcome to reuse it.
+
+That doesn't cover Jimothy, in the app or on its icon. The name was coined by someone in Seattle and he's become a meme, so he isn't mine to license.

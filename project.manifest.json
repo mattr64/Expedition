@@ -21,7 +21,7 @@
     "Tests are in ExpeditionUITests: run them on an iPad simulator, one simulator at a time (three at once swamps the MacBook Air).",
     "The deploy command uploads a real build to TestFlight.",
     "The GitHub repository is public, and so is anything pushed to main.",
-    "The code is MIT licensed. Jimothy and the app icon are not.",
+    "The code is MIT licensed. That doesn't cover Jimothy, who is also on the app icon: he's a meme that Matt doesn't own.",
     "scripts/testflight.sh reads the App Store Connect ids from ~/.appstoreconnect/ids.sh, beside the key."
   ]
 }
