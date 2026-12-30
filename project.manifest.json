@@ -14,10 +14,14 @@
     "deploy": "./scripts/testflight.sh"
   },
   "hosting": "testflight",
+  "repo": "https://github.com/mattr64/Expedition",
   "notes": [
     "The folder is DuoBrowser but the app is called Expedition.",
     "project.yml is the source of truth. Regenerate the Xcode project instead of editing it.",
     "Tests are in ExpeditionUITests: run them on an iPad simulator, one simulator at a time (three at once swamps the MacBook Air).",
-    "The deploy command uploads a real build to TestFlight."
+    "The deploy command uploads a real build to TestFlight.",
+    "The GitHub repository is public, and so is anything pushed to main.",
+    "The code is MIT licensed. Jimothy and the app icon are not.",
+    "scripts/testflight.sh reads the App Store Connect ids from ~/.appstoreconnect/ids.sh, beside the key."
   ]
 }

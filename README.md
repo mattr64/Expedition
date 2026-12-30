@@ -33,3 +33,7 @@ open Expedition.xcodeproj
 | `Expedition/Data` | Settings, bookmarks and devices on your home network |
 | `ExpeditionUITests` | Tests that use the app in a simulator |
 | `Design` | Jimothy's artwork |
+
+## Licence
+
+The code is [MIT licensed](LICENSE), so you're welcome to reuse it. Jimothy and the app icon are the exception. Please don't use those in your own app.
